@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}角色语境 · 陪伴对话实验室{% endblock %}
+{% block page %}scenario{% endblock %}
+{% block header_actions %}<a class="text-link" href="/app">退出本次实验</a>{% endblock %}
+{% block content %}
+<section class="scenario-shell" data-conversation-id="{{ conversation.id }}">
+  <div class="scenario-intro">
+    <p class="eyebrow">YOUR ROLE · {{ scenario.id|upper }}</p>
+    <h1>请先进入<br>这位老人的生活。</h1>
+    <p>下面的信息只会展示给你，CBT Agent 看不到。对话时请自然地逐步透露信息。</p>
+    <div class="scenario-version">情境版本 {{ scenario.version }}</div>
+  </div>
+  <article class="scenario-card-large">
+    <div class="scenario-title-row">
+      <span class="scenario-age">{{ scenario.age }}<small>岁</small></span>
+      <div><p>本轮角色</p><h2>{{ scenario.title }}</h2></div>
+    </div>
+    <dl class="scenario-facts">
+      <div><dt>生活背景</dt><dd>{{ scenario.background }}</dd></div>
+      <div><dt>最近发生</dt><dd>{{ scenario.recent_event }}</dd></div>
+      <div><dt>内心感受</dt><dd>{{ scenario.emotion }}</dd></div>
+      <div><dt>可能行为</dt><dd>{{ scenario.behavior }}</dd></div>
+    </dl>
+    <div class="opening-line"><span>建议开场</span><p>“{{ scenario.opening }}”</p></div>
+    <div class="role-rules">
+      <strong>扮演提示</strong>
+      <ul>{% for rule in scenario.rules %}<li>{{ rule }}</li>{% endfor %}</ul>
+    </div>
+    <button id="confirm-scenario" class="primary-button full">我已了解角色，开始对话 <span>→</span></button>
+  </article>
+</section>
+{% endblock %}

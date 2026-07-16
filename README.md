@@ -9,6 +9,31 @@ CBT Agent：在老人反复困扰时，按 CBT 状态推进对话
 
 项目不做正式心理治疗、医疗诊断或语音识别/合成。语音或 Monitor 层负责把老人文本和对话历史交给 Agent；本仓库负责中间的对话决策、回复生成和实验评估。
 
+## 网页实验平台
+
+项目现在同时提供一个面向课堂角色扮演实验的 FastAPI 网页：同学通过独立匿名邀请码登录，选择 Daily Chat 或 CBT Agent；CBT 会话开始前会随机展示一张老年人语境卡。语境卡只展示给扮演者，不会发送给 Agent。
+
+网页会加密保存完整消息、CBT Trace、Agent 状态、模型元数据、耗时、错误和安全事件，并提供管理员查看及 JSON/CSV 导出。
+
+### 本地启动网页
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+```
+
+将 `.env` 中的 `APP_ENV` 改为 `development`、`COOKIE_SECURE` 改为 `false`，配置 Azure OpenAI 后执行：
+
+```bash
+.venv/bin/alembic upgrade head
+.venv/bin/uvicorn webapp.main:app --reload
+```
+
+打开 `http://127.0.0.1:8000`。默认模板中的测试邀请码和管理员密码仅适用于本地开发，部署前必须更换。
+
+阿里云 ECS、PostgreSQL、Nginx、HTTPS 和 OSS 备份步骤见 [ECS 部署手册](docs/ECS_DEPLOYMENT.md)。
+
 ## 1. 当前 Demo 是什么
 
 当前可运行的实验闭环是：

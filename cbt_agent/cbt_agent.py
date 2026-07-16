@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
 from azure_chat_client import AzureChatCompletionsClient
+from agent_runtime import AgentTurnResult, complete_with_metadata_compat
 from cbt_agent.cbt_state import CBTState
 from cbt_agent.prompts import CBT_AGENT_SYSTEM_PROMPT, build_cbt_user_prompt
 from cbt_agent.skills import (
@@ -103,6 +104,21 @@ class DialogueProgress:
     exploration_turns: int = 0
     reframe_done: bool = False
 
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "current_topic": self.current_topic,
+            "exploration_turns": self.exploration_turns,
+            "reframe_done": self.reframe_done,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, object]) -> "DialogueProgress":
+        return cls(
+            current_topic=str(data.get("current_topic", "")),
+            exploration_turns=int(data.get("exploration_turns", 0)),
+            reframe_done=bool(data.get("reframe_done", False)),
+        )
+
 
 class CBTAgent:
     """CBT-informed support agent with a small rule-based StageManager."""
@@ -134,12 +150,21 @@ class CBTAgent:
         self._progress = DialogueProgress()
 
     def reply(self, dialogue_history: List[Dict[str, str]]) -> str:
+        return self.reply_turn(dialogue_history).reply
+
+    def reply_turn(self, dialogue_history: List[Dict[str, str]]) -> AgentTurnResult:
         user_text = self._last_elderly_text(dialogue_history)
         state = self._build_state(user_text)
         self.last_state = state
 
         if state.selected_skill == SAFETY_SKILL:
-            return self._safety_reply()
+            return AgentTurnResult(
+                reply=self._safety_reply(),
+                mode="cbt",
+                trace=self._current_trace(),
+                runtime_state=self.export_runtime_state(),
+                safety_event="keyword_safety_intercept",
+            )
 
         messages = [
             {"role": "system", "content": CBT_AGENT_SYSTEM_PROMPT},
@@ -155,11 +180,48 @@ class CBTAgent:
                 ),
             },
         ]
-        return self.client.complete(
+        completion = complete_with_metadata_compat(
+            self.client,
             messages,
             temperature=0.8,
             max_completion_tokens=500,
         )
+        return AgentTurnResult(
+            reply=completion.text,
+            mode="cbt",
+            trace=self._current_trace(),
+            runtime_state=self.export_runtime_state(),
+            completion=completion,
+        )
+
+    def export_runtime_state(self) -> Dict[str, object]:
+        return {
+            "last_state": self.last_state.to_dict(),
+            "last_formulation": dict(self.last_formulation),
+            "progress": self._progress.to_dict(),
+        }
+
+    def restore_runtime_state(self, data: Optional[Dict[str, object]]) -> None:
+        if not data:
+            return
+        state_data = data.get("last_state")
+        if isinstance(state_data, dict):
+            allowed = CBTState.__dataclass_fields__.keys()
+            self.last_state = CBTState(**{key: state_data[key] for key in allowed if key in state_data})
+        formulation = data.get("last_formulation")
+        if isinstance(formulation, dict):
+            self.last_formulation = {str(key): str(value) for key, value in formulation.items()}
+        progress = data.get("progress")
+        if isinstance(progress, dict):
+            self._progress = DialogueProgress.from_dict(progress)
+
+    def _current_trace(self) -> Dict[str, object]:
+        return {
+            "stage": self.last_state.stage,
+            "selected_skill": self.last_state.selected_skill,
+            "cbt_state": self.last_state.to_dict(),
+            "formulation": dict(self.last_formulation),
+        }
 
     def _build_state(self, user_text: str) -> CBTState:
         state = CBTState(risk_level="low")

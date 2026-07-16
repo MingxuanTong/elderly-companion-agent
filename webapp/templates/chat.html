@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}进行中的对话 · 陪伴对话实验室{% endblock %}
+{% block page %}chat{% endblock %}
+{% block header_actions %}<div class="header-actions"><button id="delete-conversation" class="header-button danger">删除记录</button><button id="end-conversation" class="header-button">{{ "返回首页" if conversation.status != "active" else "结束并返回" }}</button></div>{% endblock %}
+{% block content %}
+<section class="chat-shell" data-conversation-id="{{ conversation.id }}">
+  <aside class="chat-sidebar">
+    <div class="live-badge"><i></i> 实验进行中</div>
+    <p class="eyebrow">SESSION</p>
+    <h1>{{ "CBT Agent" if conversation.mode == "cbt" else "Daily Chat" }}</h1>
+    <div class="session-meta"><span>匿名参与者</span><strong>{{ conversation.participant_label }}</strong></div>
+    <div class="session-meta"><span>开始时间</span><strong>{{ conversation.started_at[:16]|replace("T", " ") }}</strong></div>
+    {% if conversation.scenario %}
+    <details class="scenario-mini" open>
+      <summary>我的角色语境 <span>⌄</span></summary>
+      <div>
+        <strong>{{ conversation.scenario.title }} · {{ conversation.scenario.age }} 岁</strong>
+        <p>{{ conversation.scenario.background }}</p>
+        <p class="mini-opening">开场参考：{{ conversation.scenario.opening }}</p>
+      </div>
+    </details>
+    {% else %}
+    <div class="free-chat-note">本轮为自由日常陪聊，不设置固定角色语境。</div>
+    {% endif %}
+    <p class="privacy-note">语境卡仅供你查看，不会发送给 Agent。</p>
+  </aside>
+  <div class="chat-main">
+    <div class="chat-heading">
+      <div><p class="eyebrow">CONVERSATION</p><h2>对话记录</h2></div>
+      <span class="ai-label">AI 生成内容</span>
+    </div>
+    <div id="message-list" class="message-list" aria-live="polite">
+      {% if not conversation.messages %}
+      <div class="chat-empty" id="chat-empty"><span>02</span><p>准备好后，用角色的口吻说出第一句话。</p></div>
+      {% endif %}
+      {% for message in conversation.messages %}
+      <div class="message {{ 'user' if message.role == 'elderly' else 'agent' }}">
+        <span class="message-author">{{ "你扮演的老人" if message.role == "elderly" else "Agent" }}</span>
+        <p>{{ message.content }}</p>
+      </div>
+      {% endfor %}
+    </div>
+    <form id="message-form" class="composer" {% if conversation.status != "active" %}hidden{% endif %}>
+      <label class="sr-only" for="message-input">输入老人要说的话</label>
+      <textarea id="message-input" maxlength="2000" rows="2" placeholder="用老人角色的口吻输入……" required></textarea>
+      <div class="composer-footer"><span id="char-count">0 / 2000</span><button class="send-button" type="submit">发送 <span>↗</span></button></div>
+    </form>
+    {% if conversation.status != "active" %}<div class="ended-banner">本次会话已结束，记录仍可在实验首页查看。</div>{% endif %}
+  </div>
+</section>
+{% endblock %}

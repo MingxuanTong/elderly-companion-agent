@@ -4,6 +4,7 @@ import urllib.request
 from typing import Callable, Dict, List, Optional
 
 from azure_chat_client import AzureChatCompletionsClient
+from agent_runtime import AgentTurnResult, complete_with_metadata_compat
 from prompts import DAILY_CHAT_SYSTEM_PROMPT
 
 
@@ -34,13 +35,18 @@ class DailyChatAgent:
             self.client = AzureChatCompletionsClient.from_env(opener=opener)
 
     def reply(self, dialogue_history: List[Dict[str, str]]) -> str:
+        return self.reply_turn(dialogue_history).reply
+
+    def reply_turn(self, dialogue_history: List[Dict[str, str]]) -> AgentTurnResult:
         messages = [{"role": "system", "content": DAILY_CHAT_SYSTEM_PROMPT}]
         messages.extend(self._to_chat_messages(dialogue_history))
-        return self.client.complete(
+        completion = complete_with_metadata_compat(
+            self.client,
             messages,
             temperature=0.8,
             max_completion_tokens=500,
         )
+        return AgentTurnResult(reply=completion.text, mode="daily_chat", completion=completion)
 
     def _to_chat_messages(self, dialogue_history: List[Dict[str, str]]) -> List[Dict[str, str]]:
         messages = []

@@ -5,7 +5,19 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
+
+
+@dataclass
+class ChatCompletionResult:
+    text: str
+    model: str = ""
+    deployment: str = ""
+    api_version: str = ""
+    request_id: str = ""
+    finish_reason: str = ""
+    usage: Dict[str, int] = field(default_factory=dict)
 
 
 class AzureChatCompletionsClient:
@@ -58,6 +70,21 @@ class AzureChatCompletionsClient:
         max_completion_tokens: int = 1200,
         response_format: Optional[Dict[str, str]] = None,
     ) -> str:
+        return self.complete_with_metadata(
+            messages,
+            temperature=temperature,
+            max_completion_tokens=max_completion_tokens,
+            response_format=response_format,
+        ).text
+
+    def complete_with_metadata(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        temperature: Optional[float] = None,
+        max_completion_tokens: int = 1200,
+        response_format: Optional[Dict[str, str]] = None,
+    ) -> ChatCompletionResult:
         payload = {
             "messages": messages,
             "max_completion_tokens": max_completion_tokens,
@@ -79,13 +106,14 @@ class AzureChatCompletionsClient:
         try:
             with self.opener(request, timeout=self.timeout) as response:
                 body = json.loads(response.read().decode("utf-8"))
+                request_id = response.headers.get("x-request-id", "")
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Azure OpenAI API request failed: {error.code} {detail}") from error
         except urllib.error.URLError as error:
             raise RuntimeError(f"Azure OpenAI API request failed: {error.reason}") from error
 
-        return self._extract_text(body)
+        return self._extract_result(body, request_id=request_id)
 
     def _chat_completions_url(self) -> str:
         deployment = urllib.parse.quote(self.deployment, safe="")
@@ -93,6 +121,9 @@ class AzureChatCompletionsClient:
         return f"{self.endpoint}/openai/deployments/{deployment}/chat/completions?{query}"
 
     def _extract_text(self, body: Dict[str, object]) -> str:
+        return self._extract_result(body).text
+
+    def _extract_result(self, body: Dict[str, object], *, request_id: str = "") -> ChatCompletionResult:
         choices = body.get("choices")
         if isinstance(choices, list) and choices:
             first_choice = choices[0]
@@ -101,5 +132,20 @@ class AzureChatCompletionsClient:
                 if isinstance(message, dict):
                     content = message.get("content")
                     if isinstance(content, str) and content.strip():
-                        return content.strip()
+                        usage = body.get("usage")
+                        normalized_usage: Dict[str, int] = {}
+                        if isinstance(usage, dict):
+                            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                                value = usage.get(key)
+                                if isinstance(value, int):
+                                    normalized_usage[key] = value
+                        return ChatCompletionResult(
+                            text=content.strip(),
+                            model=str(body.get("model", "")),
+                            deployment=self.deployment,
+                            api_version=self.api_version,
+                            request_id=request_id,
+                            finish_reason=str(first_choice.get("finish_reason", "")),
+                            usage=normalized_usage,
+                        )
         raise RuntimeError("Azure OpenAI API response did not contain message content.")

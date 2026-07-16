@@ -2,3 +2,8 @@ __pycache__/
 .DS_Store
 *.pyc
 experiment_result.txt
+.env
+.venv/
+roleplay_chat.db
+*.sqlite3
+backups/

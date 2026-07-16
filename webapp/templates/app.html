@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}实验首页 · 陪伴对话实验室{% endblock %}
+{% block page %}home{% endblock %}
+{% block header_actions %}<span class="participant-pill">{{ participant.label }}</span>{% endblock %}
+{% block content %}
+<section class="dashboard-shell">
+  <div class="hero-panel">
+    <div>
+      <p class="eyebrow">NEW CONVERSATION</p>
+      <h1>今天想测试哪一种<br>对话方式？</h1>
+      <p class="hero-note">选择模式后将创建一段独立会话。CBT 模式会先随机分配一张角色语境卡。</p>
+    </div>
+    <div class="mode-grid {% if not consented %}is-locked{% endif %}" id="mode-grid">
+      <button class="mode-card daily" data-mode="daily_chat" {% if not consented %}disabled{% endif %}>
+        <span class="mode-index">A</span>
+        <span class="mode-icon">日</span>
+        <strong>Daily Chat</strong>
+        <small>自然、轻松的日常陪聊</small>
+        <span class="mode-arrow">开始对话 →</span>
+      </button>
+      <button class="mode-card cbt" data-mode="cbt" {% if not consented %}disabled{% endif %}>
+        <span class="mode-index">B</span>
+        <span class="mode-icon">思</span>
+        <strong>CBT Agent</strong>
+        <small>根据对话状态逐步推进</small>
+        <span class="mode-arrow">抽取语境 →</span>
+      </button>
+    </div>
+  </div>
+
+  {% if not consented %}
+  <section class="consent-card" id="consent-card">
+    <span class="consent-icon">!</span>
+    <div>
+      <h2>开始前，请确认实验数据记录告知</h2>
+      <p>本次对话的输入、Agent 回复、运行状态、耗时和 CBT 分析轨迹将被保存，用于课程研究与系统测试。请不要输入真实姓名、电话或病历信息。</p>
+      <label class="check-row"><input id="consent-check" type="checkbox"> <span>我已阅读并同意记录本次测试数据</span></label>
+    </div>
+    <button id="consent-button" class="secondary-button" disabled>确认并开启实验</button>
+  </section>
+  {% endif %}
+
+  <section class="history-section">
+    <div class="section-heading">
+      <div><p class="eyebrow">SESSION ARCHIVE</p><h2>最近会话</h2></div>
+      <span>{{ conversations|length }} 个会话</span>
+    </div>
+    {% if conversations %}
+    <div class="history-list">
+      {% for item in conversations %}
+      <a class="history-row" href="/conversations/{{ item.id }}">
+        <span class="history-type {{ item.mode }}">{{ "CBT" if item.mode == "cbt" else "日常" }}</span>
+        <span class="history-main"><strong>{{ item.scenario_id or "自由对话" }}</strong><small>{{ item.started_at.strftime("%Y-%m-%d %H:%M") }}</small></span>
+        <span class="history-status">{{ item.status }}</span>
+        <span class="row-arrow">↗</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">还没有对话记录，选择上方一种模式开始实验。</div>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}
