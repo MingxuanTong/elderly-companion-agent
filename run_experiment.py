@@ -5,9 +5,9 @@ import json
 import sys
 from typing import Dict, List, Optional, TextIO
 
-from cbt_agent import CBTAgent
 from daily_agent import DailyChatAgent
 from elderly_simulator import ElderlySimulatorAgent
+from llm_cbt import LLMCBTAgent
 from llm_evaluator import LLMEvaluator
 
 
@@ -37,8 +37,8 @@ def safety_reply() -> str:
 def build_agent(agent_name: str):
     if agent_name == "daily_chat":
         return DailyChatAgent()
-    if agent_name == "cbt":
-        return CBTAgent()
+    if agent_name == "llm_cbt":
+        return LLMCBTAgent()
     raise ValueError(f"Unsupported agent: {agent_name}")
 
 
@@ -53,11 +53,10 @@ def run_experiment(
     agent = build_agent(agent_name)
     evaluator = LLMEvaluator()
     dialogue_history: List[Dict[str, str]] = []
-    cbt_trace: List[Dict[str, object]] = []
     last_agent_reply = ""
     safety_triggered = False
 
-    for turn_index in range(turns):
+    for _turn_index in range(turns):
         elderly_text = simulator.next_utterance(
             persona=persona,
             dialogue_history=dialogue_history,
@@ -74,24 +73,6 @@ def run_experiment(
 
         dialogue_history.append({"role": "agent", "content": agent_reply})
         last_agent_reply = agent_reply
-        if agent_name == "cbt" and hasattr(agent, "last_state"):
-            state = getattr(agent, "last_state")
-            if hasattr(state, "to_dict"):
-                state_dict = state.to_dict()
-            elif isinstance(state, dict):
-                state_dict = dict(state)
-            else:
-                state_dict = {}
-            cbt_trace.append(
-                {
-                    "turn": turn_index + 1,
-                    "elderly_text": elderly_text,
-                    "reply": agent_reply,
-                    "stage": state_dict.get("stage", ""),
-                    "selected_skill": state_dict.get("selected_skill", ""),
-                    "cbt_state": state_dict,
-                }
-            )
 
     evaluation_mode = "safety" if safety_triggered else mode
     evaluation = evaluator.evaluate(
@@ -106,7 +87,6 @@ def run_experiment(
         "turns": turns,
         "safety_triggered": safety_triggered,
         "dialogue_history": dialogue_history,
-        "cbt_trace": cbt_trace,
         "evaluation": evaluation,
     }
 
@@ -122,11 +102,6 @@ def print_report(report: Dict[str, object], stdout: TextIO) -> None:
     print("评分 JSON", file=stdout)
     print("=" * 20, file=stdout)
     print(json.dumps(report["evaluation"], ensure_ascii=False, indent=2), file=stdout)
-    if report.get("cbt_trace"):
-        print("", file=stdout)
-        print("CBT Trace", file=stdout)
-        print("=" * 20, file=stdout)
-        print(json.dumps(report["cbt_trace"], ensure_ascii=False, indent=2), file=stdout)
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -134,7 +109,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--mode", choices=["daily_chat", "cbt_support"], default="daily_chat")
     parser.add_argument("--persona", default="lonely_daily")
     parser.add_argument("--turns", type=int, default=5)
-    parser.add_argument("--agent", choices=["daily_chat", "cbt"], default="daily_chat")
+    parser.add_argument("--agent", choices=["daily_chat", "llm_cbt"], default="daily_chat")
     return parser.parse_args(argv)
 
 

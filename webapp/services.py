@@ -4,15 +4,15 @@ import json
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Generator, Iterable, List, Optional
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from agent_runtime import AgentTurnResult
-from cbt_agent import CBTAgent
-from cbt_agent.cbt_agent import SAFETY_KEYWORDS
 from daily_agent import DailyChatAgent
+from llm_cbt import LLMCBTAgent
+from llm_cbt.llm_cbt_agent import SAFETY_KEYWORDS
 from webapp.config import settings
 from webapp.models import AdminAuditLog, Consent, Conversation, Message, Participant, TurnEvent, utcnow
 from webapp.scenarios import random_scenario
@@ -171,7 +171,7 @@ def process_turn(
     content: str,
     idempotency_key: str,
     daily_factory=DailyChatAgent,
-    cbt_factory=CBTAgent,
+    cbt_factory=LLMCBTAgent,
 ) -> Dict[str, Any]:
     existing = db.scalar(
         select(TurnEvent).where(
@@ -237,14 +237,13 @@ def process_turn(
             result = AgentTurnResult(
                 reply=SAFETY_REPLY,
                 mode=conversation.mode,
-                trace={"stage": "safety", "selected_skill": "SafetySkill"} if conversation.mode == "cbt" else {},
-                runtime_state=decrypt_json(conversation.agent_state_encrypted),
+                trace={"implementation": "llm_prompt_only", "safety": "keyword_intercept"}
+                if conversation.mode == "cbt"
+                else {},
                 safety_event="keyword_safety_intercept",
             )
         elif conversation.mode == "cbt":
-            agent = cbt_factory()
-            agent.restore_runtime_state(decrypt_json(conversation.agent_state_encrypted))
-            result = agent.reply_turn(history)
+            result = cbt_factory().reply_turn(history)
         else:
             result = daily_factory().reply_turn(history)
 
@@ -256,8 +255,6 @@ def process_turn(
         )
         db.add(assistant_message)
         db.flush()
-        if conversation.mode == "cbt":
-            conversation.agent_state_encrypted = encrypt_json(result.runtime_state)
         metadata = _completion_payload(result)
         event.assistant_message_id = assistant_message.id
         event.status = "safety" if result.safety_event else "success"
@@ -296,6 +293,171 @@ def process_turn(
         db.commit()
 
 
+def process_turn_stream(
+    db: Session,
+    conversation: Conversation,
+    *,
+    content: str,
+    idempotency_key: str,
+    daily_factory=DailyChatAgent,
+    cbt_factory=LLMCBTAgent,
+) -> Generator[Dict[str, Any], None, None]:
+    """Process one turn and yield browser-safe events while the CBT reply is generated."""
+
+    existing = db.scalar(
+        select(TurnEvent).where(
+            TurnEvent.conversation_id == conversation.id,
+            TurnEvent.idempotency_key == idempotency_key,
+        )
+    )
+    if existing:
+        response = _event_response(db, existing)
+        if response["reply"]:
+            yield {"type": "delta", "delta": response["reply"]}
+        yield {"type": "done", **response}
+        return
+
+    if conversation.status != "active":
+        raise ValueError("会话已经结束。")
+    if conversation.mode == "cbt" and conversation.scenario_confirmed_at is None:
+        raise ValueError("请先阅读并确认语境卡。")
+
+    request_token = str(uuid.uuid4())
+    conversation_id = conversation.id
+    stale_before = datetime.now(timezone.utc) - timedelta(minutes=2)
+    acquired = db.execute(
+        update(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            or_(
+                Conversation.active_request_id.is_(None),
+                Conversation.processing_started_at < stale_before,
+            ),
+        )
+        .values(active_request_id=request_token, processing_started_at=utcnow())
+    ).rowcount
+    db.commit()
+    if acquired != 1:
+        raise RuntimeError("上一条消息仍在处理中，请稍后再试。")
+
+    event: Optional[TurnEvent] = None
+    start = time.perf_counter()
+    try:
+        next_sequence = int(
+            db.scalar(select(func.max(Message.sequence)).where(Message.conversation_id == conversation_id)) or 0
+        ) + 1
+        user_message = Message(
+            conversation_id=conversation_id,
+            sequence=next_sequence,
+            role="elderly",
+            content_encrypted=encrypt_text(content),
+        )
+        db.add(user_message)
+        db.flush()
+        event = TurnEvent(
+            conversation_id=conversation_id,
+            user_message_id=user_message.id,
+            idempotency_key=idempotency_key,
+            status="pending",
+        )
+        db.add(event)
+        db.commit()
+
+        conversation = db.get(Conversation, conversation_id)
+        history = [
+            {"role": item.role, "content": decrypt_text(item.content_encrypted)}
+            for item in conversation.messages
+        ]
+
+        if any(keyword in content for keyword in SAFETY_KEYWORDS):
+            result = AgentTurnResult(
+                reply=SAFETY_REPLY,
+                mode=conversation.mode,
+                trace={"implementation": "llm_prompt_only", "safety": "keyword_intercept"}
+                if conversation.mode == "cbt"
+                else {},
+                safety_event="keyword_safety_intercept",
+            )
+            yield {"type": "delta", "delta": result.reply}
+        elif conversation.mode == "cbt":
+            agent = cbt_factory()
+            if hasattr(agent, "reply_stream"):
+                reply_stream = agent.reply_stream(history)
+                while True:
+                    try:
+                        delta = next(reply_stream)
+                    except StopIteration as finished:
+                        result = finished.value
+                        break
+                    if delta:
+                        yield {"type": "delta", "delta": delta}
+                if not isinstance(result, AgentTurnResult):
+                    raise RuntimeError("CBT streaming agent did not return a completed turn result.")
+            else:
+                result = agent.reply_turn(history)
+                yield {"type": "delta", "delta": result.reply}
+        else:
+            result = daily_factory().reply_turn(history)
+            yield {"type": "delta", "delta": result.reply}
+
+        assistant_message = Message(
+            conversation_id=conversation_id,
+            sequence=next_sequence + 1,
+            role="agent",
+            content_encrypted=encrypt_text(result.reply),
+        )
+        db.add(assistant_message)
+        db.flush()
+        metadata = _completion_payload(result)
+        event.assistant_message_id = assistant_message.id
+        event.status = "safety" if result.safety_event else "success"
+        event.trace_encrypted = encrypt_json(result.trace) if result.trace else None
+        event.safety_event = result.safety_event
+        event.latency_ms = int((time.perf_counter() - start) * 1000)
+        event.completed_at = utcnow()
+        for key, value in metadata.items():
+            setattr(event, key, value)
+        db.commit()
+        yield {
+            "type": "done",
+            "status": event.status,
+            "trace": result.trace,
+            "safety_event": result.safety_event,
+            "deduplicated": False,
+        }
+    except GeneratorExit:
+        db.rollback()
+        if event and event.id:
+            persisted = db.get(TurnEvent, event.id)
+            if persisted and persisted.status == "pending":
+                persisted.status = "error"
+                persisted.error_type = "ClientDisconnect"
+                persisted.error_encrypted = encrypt_text("Streaming response closed before completion.")
+                persisted.latency_ms = int((time.perf_counter() - start) * 1000)
+                persisted.completed_at = utcnow()
+                db.commit()
+        raise
+    except Exception as exc:
+        db.rollback()
+        if event and event.id:
+            persisted = db.get(TurnEvent, event.id)
+            if persisted and persisted.status == "pending":
+                persisted.status = "error"
+                persisted.error_type = type(exc).__name__
+                persisted.error_encrypted = encrypt_text(str(exc)[:1000])
+                persisted.latency_ms = int((time.perf_counter() - start) * 1000)
+                persisted.completed_at = utcnow()
+                db.commit()
+        raise
+    finally:
+        db.execute(
+            update(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.active_request_id == request_token)
+            .values(active_request_id=None, processing_started_at=None)
+        )
+        db.commit()
+
+
 def turn_event_payload(event: TurnEvent) -> Dict[str, Any]:
     return {
         "id": event.id,
@@ -318,6 +480,17 @@ def turn_event_payload(event: TurnEvent) -> Dict[str, Any]:
         "created_at": event.created_at.isoformat(),
         "completed_at": event.completed_at.isoformat() if event.completed_at else None,
     }
+
+
+def dialogue_history_payload(conversation: Conversation) -> List[Dict[str, str]]:
+    """Return the full transcript in the public Agent history format."""
+    return [
+        {
+            "role": message.role,
+            "content": decrypt_text(message.content_encrypted),
+        }
+        for message in conversation.messages
+    ]
 
 
 def full_export_payload(conversation: Conversation) -> Dict[str, Any]:

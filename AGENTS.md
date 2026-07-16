@@ -7,7 +7,7 @@
 这是一个用于课堂研究的“老人陪伴 Agent”实验项目，包含两种对话方式：
 
 - `DailyChatAgent`：自然、简短的日常陪聊 baseline。
-- `CBTAgent`：维护 CBT 对话状态，根据 Situation、Automatic Thought、Emotion、Behavior、Maintaining Cycle 选择阶段和 Skill。
+- `LLMCBTAgent`：仅依靠完整 CBT Prompt 推进多轮对话，不维护 Python CBT 状态或阶段图。
 
 项目已经从命令行实验扩展为 FastAPI 网页实验平台。学生通过匿名邀请码登录，扮演老年人与 Agent 对话；研究人员在管理员后台查看并导出实验数据。
 
@@ -36,13 +36,13 @@
 
 - 语境卡只展示给扮演老人的学生。
 - 语境卡不得拼接到 CBT Agent 的 system prompt、user prompt 或模型请求中。
-- Agent 只能依据学生实际发送的消息进行状态判断。
+- Agent 只能依据学生实际发送的消息生成回复。
 - 数据库必须保存 `scenario_id`、版本和加密后的语境快照，以便复现实验。
 
 ### 管理员端
 
 - 按参与者、模式、语境、日期和状态筛选会话。
-- 查看完整对话、CBT Trace、模型元数据、耗时、错误和安全事件。
+- 查看完整对话、实现标记、模型元数据、耗时、错误和安全事件。
 - 导出单个会话的 JSON 或 CSV。
 - 删除会话，并记录管理员审计日志。
 
@@ -52,7 +52,7 @@
 azure_chat_client.py       Azure OpenAI Chat Completions 客户端与模型元数据
 agent_runtime.py           AgentTurnResult、ChatCompletionResult 兼容层
 daily_agent/               Daily Chat Agent
-cbt_agent/                 CBT 状态、阶段管理、Skills 和 Prompt
+llm_cbt/                   Prompt-only LLM CBT Agent
 run_experiment.py          原始命令行实验入口
 elderly_simulator.py       老人模拟器
 llm_evaluator.py           LLM 实验评分器
@@ -78,11 +78,11 @@ docs/ECS_DEPLOYMENT.md     阿里云 ECS 部署说明
 - 永远不要提交、打印或在回复中暴露 `.env` 与任何真实密钥。
 - `.env.example` 只能包含占位值。
 - 邀请码在数据库中使用 Argon2 哈希保存。
-- 消息正文、CBT 状态、语境快照、Trace 和错误详情使用 AES-GCM 加密保存。
+- 消息正文、语境快照、Trace 和错误详情使用 AES-GCM 加密保存。
 - 浏览器不得直接调用 Azure OpenAI；所有模型调用必须经过服务端。
 - 模型调用前先持久化用户消息和 pending 审计事件。
 - 成功、失败、超时和安全拦截都必须产生可追踪的 `TurnEvent`。
-- 同一会话需要幂等键和串行处理，避免重复消息或 CBT 状态错乱。
+- 同一会话需要幂等键和串行处理，避免重复消息或并发模型调用。
 - 数据库保存完整历史，但传给模型时保持现有上下文窗口：Daily Chat 最近 12 条，CBT 最近 8 条。
 - 应用日志只能记录匿名 participant ID、conversation ID、request ID 和状态，不记录聊天正文。
 
@@ -90,12 +90,13 @@ docs/ECS_DEPLOYMENT.md     阿里云 ECS 部署说明
 
 - 保持现有公开接口兼容：`agent.reply(dialogue_history) -> str`。
 - 网页侧丰富结果通过 `reply_turn()` 和 `AgentTurnResult` 提供。
-- 修改 CBT 逻辑时必须保留并验证：
+- 修改 LLM CBT 逻辑时必须保留并验证：
   - Safety 优先级最高。
-  - 同一健康焦虑主题不会无限追问恐惧示例。
+  - 依照 Prompt 逐步推进，材料不足时不得提前给替代看法或行动。
+  - 已回答的问题不得换句话重复追问。
   - CBT 技术术语不得直接暴露给老人。
   - 回复保持自然、简短、像耐心晚辈，而不是输出分析报告。
-  - CBT 的 `last_state`、`last_formulation` 和 `DialogueProgress` 可序列化、恢复。
+  - Agent 保持无状态；上下文只来自传入的最近 8 条对话。
 - 新增语境时，只能修改学生侧语境数据和展示，不得让 Agent 偷看语境。
 - 不要把本项目描述为医疗产品或让 Agent 作出诊断。
 
@@ -147,7 +148,7 @@ COOKIE_SECURE=false
 
 ```bash
 python3 run_experiment.py --mode daily_chat --persona lonely_daily --turns 5 --agent daily_chat
-python3 run_experiment.py --mode cbt_support --persona health_anxiety --turns 5 --agent cbt
+python3 run_experiment.py --mode cbt_support --persona health_anxiety --turns 5 --agent llm_cbt
 ```
 
 ## 7. 验证要求
@@ -158,11 +159,11 @@ python3 run_experiment.py --mode cbt_support --persona health_anxiety --turns 5 
 .venv/bin/python -m unittest discover tests -v
 ```
 
-当前回归测试覆盖原始 Agent 行为以及网页的邀请登录、同意、语境分配、语境隔离、状态恢复、加密、幂等、失败审计、页面路由、导出与删除。
+当前回归测试覆盖原始 Agent 行为以及网页的邀请登录、同意、语境分配、语境隔离、无状态历史恢复、加密、幂等、失败审计、页面路由、导出与删除。
 
 涉及不同层级时还应执行：
 
-- Python 语法：`.venv/bin/python -m compileall -q agent_runtime.py azure_chat_client.py daily_agent cbt_agent webapp tests`
+- Python 语法：`.venv/bin/python -m compileall -q agent_runtime.py azure_chat_client.py daily_agent llm_cbt webapp tests`
 - JavaScript 语法：`node --check webapp/static/app.js`
 - 迁移：在临时空数据库执行 `alembic upgrade head`。
 - 页面：检查 `/healthz`、登录页、CBT 语境确认页和管理员详情页。
@@ -173,7 +174,7 @@ python3 run_experiment.py --mode cbt_support --persona health_anxiety --turns 5 
 - CBT 语境卡在刷新和重启后保持不变。
 - 语境卡文本没有进入模型消息。
 - Daily Chat 不创建 CBT 语境卡。
-- CBT 状态能在新 Agent 实例中恢复。
+- LLM CBT 不保存 Agent 状态，新实例能从数据库历史继续对话。
 - 模型成功、错误和安全拦截都有审计记录。
 - 不同邀请码不能读取彼此会话。
 

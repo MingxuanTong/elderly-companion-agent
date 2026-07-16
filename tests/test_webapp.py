@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 import uuid
+from unittest.mock import patch
 
 
 TEST_DB = tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False)
@@ -16,39 +17,36 @@ os.environ.setdefault("ADMIN_PASSWORD", "test-admin-password")
 os.environ.setdefault("COOKIE_SECURE", "false")
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import sessionmaker
 
 from agent_runtime import AgentTurnResult
 from azure_chat_client import ChatCompletionResult
 from azure_chat_client import AzureChatCompletionsClient
-from webapp.database import Base
+from webapp.database import Base, SessionLocal, init_database
 from webapp.main import app
-from webapp.models import Conversation, Participant, TurnEvent
-from webapp.security import decrypt_json, decrypt_text, encrypt_text, hash_secret
+from webapp.models import Consent, Conversation, Participant, TurnEvent
+from webapp.security import decrypt_text, encrypt_text, hash_secret
 from webapp.services import (
     confirm_scenario,
     conversation_payload,
     create_conversation,
+    dialogue_history_payload,
     full_export_payload,
     process_turn,
+    process_turn_stream,
 )
 
 
-class FakeCBTAgent:
+class FakeLLMCBTAgent:
     histories = []
-    restored = []
-
-    def restore_runtime_state(self, state):
-        self.__class__.restored.append(state)
 
     def reply_turn(self, history):
         self.__class__.histories.append(history)
         return AgentTurnResult(
             reply="听起来您这两天心里很不好受。",
             mode="cbt",
-            trace={"stage": "problem_exploration", "selected_skill": "ProblemExplorationSkill"},
-            runtime_state={"progress": {"current_topic": "loneliness", "exploration_turns": 1}},
+            trace={"implementation": "llm_prompt_only"},
             completion=ChatCompletionResult(
                 text="听起来您这两天心里很不好受。",
                 model="test-model",
@@ -57,6 +55,30 @@ class FakeCBTAgent:
                 request_id="request-1",
                 finish_reason="stop",
                 usage={"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18},
+            ),
+        )
+
+
+class FakeStreamingLLMCBTAgent:
+    histories = []
+
+    def reply_stream(self, history):
+        self.__class__.histories.append(history)
+        yield "听起来您很担心。"
+        yield "刚才那一刻，您最怕的是什么？"
+        reply = "听起来您很担心。刚才那一刻，您最怕的是什么？"
+        return AgentTurnResult(
+            reply=reply,
+            mode="cbt",
+            trace={"implementation": "llm_prompt_only"},
+            completion=ChatCompletionResult(
+                text=reply,
+                model="stream-model",
+                deployment="stream-deployment",
+                api_version="stream-api-version",
+                request_id="stream-request-1",
+                finish_reason="stop",
+                usage={"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
             ),
         )
 
@@ -80,8 +102,8 @@ class WebAppServiceTest(unittest.TestCase):
         self.participant = Participant(label=f"student-{uuid.uuid4()}", invite_hash=hash_secret("code"))
         self.db.add(self.participant)
         self.db.commit()
-        FakeCBTAgent.histories = []
-        FakeCBTAgent.restored = []
+        FakeLLMCBTAgent.histories = []
+        FakeStreamingLLMCBTAgent.histories = []
 
     def tearDown(self):
         self.db.close()
@@ -104,12 +126,12 @@ class WebAppServiceTest(unittest.TestCase):
             reloaded,
             content="这两天心里很难受。",
             idempotency_key="idem-scenario-001",
-            cbt_factory=FakeCBTAgent,
+            cbt_factory=FakeLLMCBTAgent,
         )
-        sent_json = json.dumps(FakeCBTAgent.histories[-1], ensure_ascii=False)
+        sent_json = json.dumps(FakeLLMCBTAgent.histories[-1], ensure_ascii=False)
         self.assertNotIn(first_payload["scenario"]["background"], sent_json)
         self.assertNotIn(first_payload["scenario"]["opening"], sent_json)
-        self.assertEqual(result["trace"]["stage"], "problem_exploration")
+        self.assertEqual(result["trace"]["implementation"], "llm_prompt_only")
 
         self.db.expire_all()
         exported = full_export_payload(self.db.get(Conversation, conversation.id))
@@ -118,6 +140,13 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(exported["turn_events"][0]["deployment"], "test-deployment")
         self.assertEqual(exported["turn_events"][0]["api_version"], "test-api-version")
         self.assertEqual(exported["turn_events"][0]["usage"]["total_tokens"], 18)
+        self.assertEqual(
+            dialogue_history_payload(self.db.get(Conversation, conversation.id)),
+            [
+                {"role": "elderly", "content": "这两天心里很难受。"},
+                {"role": "agent", "content": "听起来您这两天心里很不好受。"},
+            ],
+        )
 
     def test_daily_chat_has_no_scenario(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
@@ -133,7 +162,7 @@ class WebAppServiceTest(unittest.TestCase):
         )
         self.assertEqual(result["reply"], "我在听呢。")
 
-    def test_cbt_runtime_state_restores_on_next_turn(self):
+    def test_llm_cbt_is_stateless_and_receives_persisted_history(self):
         conversation = create_conversation(self.db, self.participant.id, "cbt")
         confirm_scenario(self.db, conversation)
         process_turn(
@@ -141,7 +170,7 @@ class WebAppServiceTest(unittest.TestCase):
             conversation,
             content="我觉得很孤独。",
             idempotency_key="idem-state-0001",
-            cbt_factory=FakeCBTAgent,
+            cbt_factory=FakeLLMCBTAgent,
         )
         self.db.expire_all()
         conversation = self.db.get(Conversation, conversation.id)
@@ -150,9 +179,52 @@ class WebAppServiceTest(unittest.TestCase):
             conversation,
             content="每天都没人说话。",
             idempotency_key="idem-state-0002",
-            cbt_factory=FakeCBTAgent,
+            cbt_factory=FakeLLMCBTAgent,
         )
-        self.assertEqual(FakeCBTAgent.restored[-1]["progress"]["current_topic"], "loneliness")
+        self.assertEqual(
+            [item["content"] for item in FakeLLMCBTAgent.histories[-1]],
+            [
+                "我觉得很孤独。",
+                "听起来您这两天心里很不好受。",
+                "每天都没人说话。",
+            ],
+        )
+        self.db.expire_all()
+        self.assertIsNone(self.db.get(Conversation, conversation.id).agent_state_encrypted)
+
+    def test_cbt_stream_persists_complete_reply_and_audit_after_deltas(self):
+        conversation = create_conversation(self.db, self.participant.id, "cbt")
+        confirm_scenario(self.db, conversation)
+
+        events = list(
+            process_turn_stream(
+                self.db,
+                conversation,
+                content="我总觉得身体会出问题。",
+                idempotency_key="idem-stream-0001",
+                cbt_factory=FakeStreamingLLMCBTAgent,
+            )
+        )
+
+        self.assertEqual([item["type"] for item in events], ["delta", "delta", "done"])
+        self.assertEqual(
+            "".join(item["delta"] for item in events if item["type"] == "delta"),
+            "听起来您很担心。刚才那一刻，您最怕的是什么？",
+        )
+        self.assertEqual(events[-1]["status"], "success")
+        self.db.expire_all()
+        stored = self.db.get(Conversation, conversation.id)
+        self.assertEqual(
+            dialogue_history_payload(stored),
+            [
+                {"role": "elderly", "content": "我总觉得身体会出问题。"},
+                {"role": "agent", "content": "听起来您很担心。刚才那一刻，您最怕的是什么？"},
+            ],
+        )
+        turn = self.db.scalar(select(TurnEvent).where(TurnEvent.conversation_id == conversation.id))
+        self.assertEqual(turn.model, "stream-model")
+        self.assertEqual(turn.total_tokens, 18)
+        self.assertIsNone(stored.agent_state_encrypted)
 
     def test_provider_failure_is_audited_without_plaintext(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
@@ -169,6 +241,26 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(event.error_type, "RuntimeError")
         self.assertNotIn("simulated provider failure", event.error_encrypted)
         self.assertEqual(decrypt_text(event.error_encrypted), "simulated provider failure")
+
+    def test_llm_cbt_safety_intercept_is_audited_without_model_call(self):
+        conversation = create_conversation(self.db, self.participant.id, "cbt")
+        confirm_scenario(self.db, conversation)
+
+        result = process_turn(
+            self.db,
+            conversation,
+            content="我不想活了。",
+            idempotency_key="idem-safety-0001",
+            cbt_factory=FakeLLMCBTAgent,
+        )
+
+        self.assertEqual(result["status"], "safety")
+        self.assertEqual(result["safety_event"], "keyword_safety_intercept")
+        self.assertEqual(result["trace"]["implementation"], "llm_prompt_only")
+        self.assertEqual(FakeLLMCBTAgent.histories, [])
+        event = self.db.scalar(select(TurnEvent).where(TurnEvent.conversation_id == conversation.id))
+        self.assertEqual(event.status, "safety")
+        self.assertEqual(event.safety_event, "keyword_safety_intercept")
 
     def test_idempotency_returns_same_reply_without_extra_messages(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
@@ -212,8 +304,108 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(result.request_id, "azure-request-id")
         self.assertEqual(result.usage["total_tokens"], 5)
 
+    def test_azure_stream_yields_text_and_returns_metadata(self):
+        class FakeResponse:
+            headers = {"x-request-id": "stream-request-id"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def __iter__(self):
+                chunks = [
+                    {"model": "model-build-stream", "choices": [{"delta": {"content": "第一段"}, "finish_reason": None}]},
+                    {"model": "model-build-stream", "choices": [{"delta": {"content": "第二段"}, "finish_reason": "stop"}]},
+                    {"model": "model-build-stream", "choices": [], "usage": {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7}},
+                ]
+                lines = [f"data: {json.dumps(item, ensure_ascii=False)}\n\n".encode("utf-8") for item in chunks]
+                lines.append(b"data: [DONE]\n\n")
+                return iter(lines)
+
+        requests = []
+
+        def opener(request, timeout):
+            requests.append((request, timeout))
+            return FakeResponse()
+
+        client = AzureChatCompletionsClient(
+            endpoint="https://example.invalid",
+            api_key="test",
+            deployment="gpt-stream-test",
+            api_version="2026-test",
+            opener=opener,
+        )
+        stream = client.stream_with_metadata([{"role": "user", "content": "你好"}])
+        deltas = []
+        while True:
+            try:
+                deltas.append(next(stream))
+            except StopIteration as finished:
+                result = finished.value
+                break
+
+        self.assertEqual(deltas, ["第一段", "第二段"])
+        self.assertEqual(result.text, "第一段第二段")
+        self.assertEqual(result.request_id, "stream-request-id")
+        self.assertEqual(result.finish_reason, "stop")
+        self.assertEqual(result.usage["total_tokens"], 7)
+        payload = json.loads(requests[0][0].data.decode("utf-8"))
+        self.assertTrue(payload["stream"])
+        self.assertTrue(payload["stream_options"]["include_usage"])
+
 
 class WebAppApiFlowTest(unittest.TestCase):
+    def setUp(self):
+        init_database()
+        with SessionLocal() as db:
+            participant = db.scalar(select(Participant).where(Participant.label == "student-test"))
+            if participant:
+                db.execute(delete(Conversation).where(Conversation.participant_id == participant.id))
+                db.execute(delete(Consent).where(Consent.participant_id == participant.id))
+                db.commit()
+
+    def test_cbt_message_endpoint_streams_ndjson_events(self):
+        with TestClient(app) as client:
+            client.post("/api/session/invite", json={"code": "test-invite"})
+            headers = {"X-CSRF-Token": client.cookies.get("csrf_token")}
+            client.post("/api/consents", json={"agreed": True}, headers=headers)
+            created = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
+            conversation_id = created.json()["id"]
+            client.post(
+                f"/api/conversations/{conversation_id}/scenario/confirm",
+                json={},
+                headers=headers,
+            )
+
+            streamed_events = iter(
+                [
+                    {"type": "delta", "delta": "听起来您很担心。"},
+                    {
+                        "type": "done",
+                        "status": "success",
+                        "trace": {"implementation": "llm_prompt_only"},
+                        "safety_event": None,
+                        "deduplicated": False,
+                    },
+                ]
+            )
+            with patch("webapp.main.process_turn_stream", return_value=streamed_events):
+                response = client.post(
+                    f"/api/conversations/{conversation_id}/messages/stream",
+                    json={"content": "我有些担心。", "idempotency_key": "api-stream-0001"},
+                    headers=headers,
+                )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.headers["content-type"].startswith("application/x-ndjson"))
+            self.assertEqual(
+                [json.loads(line)["type"] for line in response.text.splitlines()],
+                ["delta", "done"],
+            )
+            self.assertEqual(response.headers["x-accel-buffering"], "no")
+
     def test_invite_consent_and_cbt_scenario_flow(self):
         with TestClient(app) as client:
             landing = client.get("/")
@@ -267,7 +459,8 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertIn("运行审计", admin_detail.text)
             json_export = client.get(f"/admin/exports/{conversation_id}.json")
             self.assertEqual(json_export.status_code, 200)
-            self.assertEqual(json_export.json()["scenario_id"], created.json()["scenario_id"])
+            self.assertEqual(json_export.json(), [])
+            self.assertIn("dialogue-history-", json_export.headers["content-disposition"])
             csv_export = client.get(f"/admin/exports/{conversation_id}.csv")
             self.assertEqual(csv_export.status_code, 200)
             self.assertIn("conversation_id", csv_export.text)

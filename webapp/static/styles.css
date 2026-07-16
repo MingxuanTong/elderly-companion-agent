@@ -137,6 +137,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
 .message p { display: inline-block; margin: 0; padding: 14px 17px; background: white; border: 1px solid var(--line); line-height: 1.7; text-align: left; border-radius: 2px 13px 13px 13px; }
 .message.user p { background: var(--green); color: white; border-color: var(--green); border-radius: 13px 2px 13px 13px; }
 .message.pending p { color: var(--muted); animation: pulse 1.2s infinite; }
+.message.streaming p::after { content: ""; display: inline-block; width: 2px; height: 1em; margin-left: 3px; background: currentColor; vertical-align: -0.12em; animation: pulse 0.8s infinite; }
 .message.error-message p { color: #9d3e31; background: #fff1ed; border-color: #efc0b7; }
 @keyframes pulse { 50% { opacity: .45; } }
 .composer { border-top: 1px solid var(--line); padding-top: 18px; }

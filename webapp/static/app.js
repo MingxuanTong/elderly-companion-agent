@@ -13,6 +13,44 @@ async function api(url, options = {}) {
   return data;
 }
 
+async function streamApi(url, payload, onEvent) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRF-Token": getCookie("csrf_token"),
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.detail || "请求失败，请稍后再试。");
+  }
+  if (!response.body) throw new Error("当前浏览器无法读取流式回复。");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const item = JSON.parse(line);
+      if (item.type === "error") throw new Error(item.detail || "回复生成失败，请稍后再试。");
+      onEvent(item);
+    }
+    if (done) break;
+  }
+  if (buffer.trim()) {
+    const item = JSON.parse(buffer);
+    if (item.type === "error") throw new Error(item.detail || "回复生成失败，请稍后再试。");
+    onEvent(item);
+  }
+}
+
 function showToast(message) {
   const toast = document.getElementById("toast");
   if (!toast) return;
@@ -151,18 +189,43 @@ document.addEventListener("DOMContentLoaded", () => {
       setBusy(button, true, "等待回复……");
       const pending = appendMessage("agent", "正在组织回复……", true);
       try {
-        const result = await api(`/api/conversations/${shell.dataset.conversationId}/messages`, {
-          method: "POST",
-          body: JSON.stringify({ content, idempotency_key: crypto.randomUUID() }),
-        });
-        pending.querySelector("p").textContent = result.reply;
-        pending.classList.remove("pending");
-        if (result.safety_event) showToast("本轮触发了安全提示并已记录。");
+        const payload = { content, idempotency_key: crypto.randomUUID() };
+        if (shell.dataset.mode === "cbt") {
+          let receivedText = false;
+          await streamApi(
+            `/api/conversations/${shell.dataset.conversationId}/messages/stream`,
+            payload,
+            (item) => {
+              if (item.type === "delta") {
+                if (!receivedText) {
+                  pending.querySelector("p").textContent = "";
+                  pending.classList.remove("pending");
+                  pending.classList.add("streaming");
+                  receivedText = true;
+                }
+                pending.querySelector("p").textContent += item.delta;
+                list.scrollTop = list.scrollHeight;
+              } else if (item.type === "done") {
+                pending.classList.remove("pending", "streaming");
+                if (item.safety_event) showToast("本轮触发了安全提示并已记录。");
+              }
+            },
+          );
+        } else {
+          const result = await api(`/api/conversations/${shell.dataset.conversationId}/messages`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          pending.querySelector("p").textContent = result.reply;
+          pending.classList.remove("pending");
+          if (result.safety_event) showToast("本轮触发了安全提示并已记录。");
+        }
       } catch (err) {
         pending.querySelector("p").textContent = `回复失败：${err.message}`;
         pending.classList.remove("pending");
         pending.classList.add("error-message");
       } finally {
+        pending.classList.remove("streaming");
         input.disabled = false;
         input.focus();
         setBusy(button, false);

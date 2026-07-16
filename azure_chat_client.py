@@ -6,7 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, Generator, List, Optional
 
 
 @dataclass
@@ -114,6 +114,92 @@ class AzureChatCompletionsClient:
             raise RuntimeError(f"Azure OpenAI API request failed: {error.reason}") from error
 
         return self._extract_result(body, request_id=request_id)
+
+    def stream_with_metadata(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        temperature: Optional[float] = None,
+        max_completion_tokens: int = 1200,
+    ) -> Generator[str, None, ChatCompletionResult]:
+        """Yield Chat Completions text deltas and return final response metadata."""
+
+        payload = {
+            "messages": messages,
+            "max_completion_tokens": max_completion_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if temperature == 1.0:
+            payload["temperature"] = temperature
+
+        request = urllib.request.Request(
+            self._chat_completions_url(),
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "api-key": self.api_key,
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+
+        text_parts: List[str] = []
+        model = ""
+        finish_reason = ""
+        usage: Dict[str, int] = {}
+        request_id = ""
+        try:
+            with self.opener(request, timeout=self.timeout) as response:
+                request_id = response.headers.get("x-request-id", "")
+                for raw_line in response:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if not data or data == "[DONE]":
+                        continue
+                    body = json.loads(data)
+                    model = str(body.get("model", model))
+                    body_usage = body.get("usage")
+                    if isinstance(body_usage, dict):
+                        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                            value = body_usage.get(key)
+                            if isinstance(value, int):
+                                usage[key] = value
+
+                    choices = body.get("choices")
+                    if not isinstance(choices, list):
+                        continue
+                    for choice in choices:
+                        if not isinstance(choice, dict):
+                            continue
+                        if choice.get("finish_reason"):
+                            finish_reason = str(choice["finish_reason"])
+                        delta = choice.get("delta")
+                        content = delta.get("content") if isinstance(delta, dict) else None
+                        if isinstance(content, str) and content:
+                            text_parts.append(content)
+                            yield content
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Azure OpenAI API request failed: {error.code} {detail}") from error
+        except urllib.error.URLError as error:
+            raise RuntimeError(f"Azure OpenAI API request failed: {error.reason}") from error
+        except json.JSONDecodeError as error:
+            raise RuntimeError("Azure OpenAI streaming response contained invalid JSON.") from error
+
+        text = "".join(text_parts).strip()
+        if not text:
+            raise RuntimeError("Azure OpenAI API streaming response did not contain message content.")
+        return ChatCompletionResult(
+            text=text,
+            model=model,
+            deployment=self.deployment,
+            api_version=self.api_version,
+            request_id=request_id,
+            finish_reason=finish_reason,
+            usage=usage,
+        )
 
     def _chat_completions_url(self) -> str:
         deployment = urllib.parse.quote(self.deployment, safe="")

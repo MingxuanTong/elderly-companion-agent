@@ -28,10 +28,12 @@ from webapp.services import (
     confirm_scenario,
     conversation_payload,
     create_conversation,
+    dialogue_history_payload,
     full_export_payload,
     get_owned_conversation,
     has_current_consent,
     process_turn,
+    process_turn_stream,
     record_consent,
 )
 
@@ -297,6 +299,70 @@ def message_create(
     return result
 
 
+@app.post("/api/conversations/{conversation_id}/messages/stream", dependencies=[Depends(require_csrf)])
+def message_create_stream(
+    conversation_id: str,
+    payload: MessageCreate,
+    participant: Participant = Depends(current_participant),
+    db: Session = Depends(get_db),
+):
+    content = payload.content.strip()
+    if not content:
+        raise HTTPException(422, "消息不能为空。")
+    if len(content) > settings.max_message_chars:
+        raise HTTPException(413, f"单条消息不能超过 {settings.max_message_chars} 个字符。")
+    enforce_rate_limit(f"message:{participant.id}")
+    conversation = get_owned_conversation(db, conversation_id, participant.id)
+    if not conversation:
+        raise HTTPException(404)
+    if conversation.status != "active":
+        raise HTTPException(400, "会话已经结束。")
+    if conversation.mode == "cbt" and conversation.scenario_confirmed_at is None:
+        raise HTTPException(400, "请先阅读并确认语境卡。")
+
+    def events():
+        try:
+            for item in process_turn_stream(
+                db,
+                conversation,
+                content=content,
+                idempotency_key=payload.idempotency_key,
+            ):
+                if item.get("type") == "done":
+                    logger.info(
+                        "turn_complete participant=%s conversation=%s status=%s streamed=true",
+                        participant.id,
+                        conversation.id,
+                        item.get("status"),
+                    )
+                yield json.dumps(item, ensure_ascii=False) + "\n"
+        except (ValueError, RuntimeError) as exc:
+            logger.warning(
+                "turn_failed participant=%s conversation=%s type=%s streamed=true",
+                participant.id,
+                conversation.id,
+                type(exc).__name__,
+            )
+            yield json.dumps({"type": "error", "detail": str(exc)}, ensure_ascii=False) + "\n"
+        except Exception as exc:
+            logger.exception(
+                "turn_failed participant=%s conversation=%s type=%s streamed=true",
+                participant.id,
+                conversation.id,
+                type(exc).__name__,
+            )
+            yield json.dumps(
+                {"type": "error", "detail": "回复生成失败，请稍后再试。"},
+                ensure_ascii=False,
+            ) + "\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.delete("/api/conversations/{conversation_id}", dependencies=[Depends(require_csrf)])
 def conversation_delete(
     conversation_id: str,
@@ -396,12 +462,12 @@ def admin_export_json(
     db: Session = Depends(get_db),
 ):
     conversation = admin_conversation(db, conversation_id)
-    payload = full_export_payload(conversation)
+    payload = dialogue_history_payload(conversation)
     audit_admin(db, "export_json", conversation_id)
     return Response(
         json.dumps(payload, ensure_ascii=False, indent=2),
         media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="conversation-{conversation_id}.json"'},
+        headers={"Content-Disposition": f'attachment; filename="dialogue-history-{conversation_id}.json"'},
     )
 
 
