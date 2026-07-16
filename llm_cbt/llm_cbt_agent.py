@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import urllib.request
-from typing import Callable, Dict, Generator, List, Optional
+from typing import Callable, Dict, List, Optional
 
-from agent_runtime import AgentTurnResult, complete_with_metadata_compat, stream_with_metadata_compat
+from agent_runtime import AgentTurnResult, complete_with_metadata_compat
 from azure_chat_client import AzureChatCompletionsClient
 from llm_cbt.prompt import LLM_CBT_SYSTEM_PROMPT
 
@@ -77,48 +77,6 @@ class LLMCBTAgent:
         )
         return AgentTurnResult(
             reply=completion.text,
-            mode="cbt",
-            trace={"implementation": "llm_prompt_only"},
-            completion=completion,
-        )
-
-    def reply_stream(
-        self,
-        dialogue_history: List[Dict[str, str]],
-    ) -> Generator[str, None, AgentTurnResult]:
-        """Yield one CBT reply as it is generated while keeping the Agent stateless."""
-
-        user_text = self._last_elderly_text(dialogue_history)
-        if any(keyword in user_text for keyword in SAFETY_KEYWORDS):
-            yield SAFETY_REPLY
-            return AgentTurnResult(
-                reply=SAFETY_REPLY,
-                mode="cbt",
-                trace={"implementation": "llm_prompt_only", "safety": "keyword_intercept"},
-                safety_event="keyword_safety_intercept",
-            )
-
-        messages = [{"role": "system", "content": LLM_CBT_SYSTEM_PROMPT}]
-        messages.extend(self._to_chat_messages(dialogue_history))
-        reply_parts: List[str] = []
-        stream = stream_with_metadata_compat(
-            self.client,
-            messages,
-            temperature=0.8,
-            max_completion_tokens=600,
-        )
-        while True:
-            try:
-                delta = next(stream)
-            except StopIteration as finished:
-                completion = finished.value
-                break
-            reply_parts.append(delta)
-            yield delta
-
-        reply = "".join(reply_parts).strip()
-        return AgentTurnResult(
-            reply=reply,
             mode="cbt",
             trace={"implementation": "llm_prompt_only"},
             completion=completion,

@@ -3,9 +3,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from azure_chat_client import ChatCompletionResult
-
-
 class FakeClient:
     def __init__(self, replies=None):
         self.replies = list(replies or ["好的。"])
@@ -14,47 +11,7 @@ class FakeClient:
     def complete(self, messages, **kwargs):
         self.calls.append({"messages": messages, "kwargs": kwargs})
         return self.replies.pop(0) if self.replies else "好的。"
-
-
-class FakeStreamingClient:
-    def __init__(self):
-        self.calls = []
-
-    def stream_with_metadata(self, messages, **kwargs):
-        self.calls.append({"messages": messages, "kwargs": kwargs})
-        yield "听起来你很担心。"
-        yield "你当时最怕发生什么？"
-        return ChatCompletionResult(
-            text="听起来你很担心。你当时最怕发生什么？",
-            model="stream-model",
-            deployment="stream-deployment",
-            finish_reason="stop",
-            usage={"prompt_tokens": 12, "completion_tokens": 9, "total_tokens": 21},
-        )
-
-
 class LLMCBTAgentTest(unittest.TestCase):
-    def test_reply_stream_yields_deltas_from_one_model_call(self):
-        from llm_cbt import LLMCBTAgent
-
-        client = FakeStreamingClient()
-        stream = LLMCBTAgent(client=client).reply_stream(
-            [{"role": "elderly", "content": "这两天总担心身体出问题。"}]
-        )
-        deltas = []
-        while True:
-            try:
-                deltas.append(next(stream))
-            except StopIteration as finished:
-                result = finished.value
-                break
-
-        self.assertEqual(deltas, ["听起来你很担心。", "你当时最怕发生什么？"])
-        self.assertEqual(result.reply, "".join(deltas))
-        self.assertEqual(result.completion.model, "stream-model")
-        self.assertEqual(len(client.calls), 1)
-        self.assertEqual(client.calls[0]["messages"][0]["role"], "system")
-
     def test_reply_uses_single_prompt_only_model_call(self):
         from llm_cbt import LLMCBTAgent
 

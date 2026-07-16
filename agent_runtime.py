@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Generator, Optional
+from typing import Any, Dict, Optional
 
 from azure_chat_client import ChatCompletionResult
 
@@ -28,17 +28,3 @@ def complete_with_metadata_compat(client: Any, messages, **kwargs) -> ChatComple
     if hasattr(client, "complete_with_metadata"):
         return client.complete_with_metadata(messages, **kwargs)
     return ChatCompletionResult(text=client.complete(messages, **kwargs))
-
-
-def stream_with_metadata_compat(
-    client: Any,
-    messages,
-    **kwargs,
-) -> Generator[str, None, ChatCompletionResult]:
-    """Stream when supported, otherwise preserve compatibility with simple clients."""
-
-    if hasattr(client, "stream_with_metadata"):
-        return (yield from client.stream_with_metadata(messages, **kwargs))
-    completion = complete_with_metadata_compat(client, messages, **kwargs)
-    yield completion.text
-    return completion

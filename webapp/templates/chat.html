@@ -3,7 +3,7 @@
 {% block page %}chat{% endblock %}
 {% block header_actions %}<div class="header-actions"><button id="delete-conversation" class="header-button danger">删除记录</button><button id="end-conversation" class="header-button">{{ "返回首页" if conversation.status != "active" else "结束并返回" }}</button></div>{% endblock %}
 {% block content %}
-<section class="chat-shell" data-conversation-id="{{ conversation.id }}" data-mode="{{ conversation.mode }}">
+<section class="chat-shell" data-conversation-id="{{ conversation.id }}">
   <aside class="chat-sidebar">
     <div class="live-badge"><i></i> 实验进行中</div>
     <p class="eyebrow">SESSION</p>
