@@ -2,8 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "app.py": {
-      "maxDuration": 90,
-      "region": "sin1"
+      "maxDuration": 90
     }
   }
 }
