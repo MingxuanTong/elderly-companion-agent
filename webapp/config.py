@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 
@@ -18,9 +19,16 @@ def _bool_env(name: str, default: bool = False) -> bool:
 def _database_url() -> str:
     value = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "sqlite:///./roleplay_chat.db"
     if value.startswith("postgres://"):
-        return "postgresql+psycopg://" + value.removeprefix("postgres://")
-    if value.startswith("postgresql://"):
-        return "postgresql+psycopg://" + value.removeprefix("postgresql://")
+        value = "postgresql+psycopg://" + value.removeprefix("postgres://")
+    elif value.startswith("postgresql://"):
+        value = "postgresql+psycopg://" + value.removeprefix("postgresql://")
+
+    if value.startswith("postgresql+psycopg://"):
+        parsed = urlsplit(value)
+        query = urlencode(
+            [(key, item) for key, item in parse_qsl(parsed.query, keep_blank_values=True) if key not in {"supa", "workaround"}]
+        )
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, parsed.fragment))
     return value
 
 

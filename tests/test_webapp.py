@@ -281,6 +281,18 @@ class VercelDeploymentTest(unittest.TestCase):
                 "postgresql+psycopg://user:pass@pooler.invalid:6543/postgres",
             )
 
+    def test_supabase_postgres_url_removes_platform_only_query_options(self):
+        url = (
+            "postgres://user:pass@pooler.invalid:6543/postgres"
+            "?supa=base-pooler.x&workaround=supabase-pooler.vercel&sslmode=require"
+        )
+        with patch.dict(os.environ, {"POSTGRES_URL": url}):
+            os.environ.pop("DATABASE_URL", None)
+            self.assertEqual(
+                _database_url(),
+                "postgresql+psycopg://user:pass@pooler.invalid:6543/postgres?sslmode=require",
+            )
+
     def test_transaction_pool_disables_client_pool_and_prepared_statements(self):
         options = engine_options_for("postgresql+psycopg://example.invalid/postgres", "transaction")
         self.assertIs(options["poolclass"], NullPool)
