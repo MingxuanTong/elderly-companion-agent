@@ -123,4 +123,4 @@ curl -f https://<deployment-domain>/healthz
 node --check webapp/static/app.js
 ```
 
-更新数据库模型时必须新增 Alembic migration；先执行一次数据库 bootstrap/migration，再发布依赖新字段的 Vercel 版本。
+更新数据库模型时必须新增 Alembic migration；先执行一次数据库 bootstrap/migration，再发布依赖新字段的 Vercel 版本。。
