@@ -5,6 +5,9 @@ import os
 import tempfile
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
 
 
 TEST_DB = tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False)
@@ -15,16 +18,20 @@ os.environ.setdefault("INVITE_CODES", "student-test:test-invite")
 os.environ.setdefault("ADMIN_PASSWORD", "test-admin-password")
 os.environ.setdefault("COOKIE_SECURE", "false")
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from agent_runtime import AgentTurnResult
 from azure_chat_client import ChatCompletionResult
 from azure_chat_client import AzureChatCompletionsClient
-from webapp.database import Base
-from webapp.main import app
-from webapp.models import Conversation, Participant, TurnEvent
+from webapp.config import _database_url
+from webapp.database import Base, engine_options_for
+from webapp.main import app, startup
+from webapp.models import Conversation, Participant, RateLimitBucket, TurnEvent
+from webapp.rate_limit import _increment_bucket, _key_hash, enforce_rate_limit
 from webapp.security import decrypt_text, encrypt_text, hash_secret
 from webapp.services import (
     confirm_scenario,
@@ -242,6 +249,59 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(result.api_version, "2026-test")
         self.assertEqual(result.request_id, "azure-request-id")
         self.assertEqual(result.usage["total_tokens"], 5)
+
+    def test_database_rate_limit_is_shared_and_hashes_the_key(self):
+        raw_key = "invite:203.0.113.8"
+        key_hash = _key_hash(raw_key)
+        window_start = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+
+        self.assertNotIn(raw_key, key_hash)
+        self.assertEqual(_increment_bucket(self.db, key_hash, window_start), 1)
+        self.assertEqual(_increment_bucket(self.db, key_hash, window_start), 2)
+        self.assertEqual(self.db.get(RateLimitBucket, key_hash).request_count, 2)
+
+        next_window = window_start + timedelta(minutes=1)
+        self.assertEqual(_increment_bucket(self.db, key_hash, next_window), 1)
+
+    def test_database_rate_limit_rejects_requests_over_limit(self):
+        rate_settings = SimpleNamespace(app_secret="rate-test-secret", rate_limit_per_minute=1)
+        with patch("webapp.rate_limit.settings", rate_settings):
+            enforce_rate_limit(self.db, "admin-login:203.0.113.9")
+            with self.assertRaises(HTTPException) as raised:
+                enforce_rate_limit(self.db, "admin-login:203.0.113.9")
+        self.assertEqual(raised.exception.status_code, 429)
+
+
+class VercelDeploymentTest(unittest.TestCase):
+    def test_supabase_postgres_url_uses_psycopg_driver(self):
+        with patch.dict(os.environ, {"POSTGRES_URL": "postgres://user:pass@pooler.invalid:6543/postgres"}):
+            os.environ.pop("DATABASE_URL", None)
+            self.assertEqual(
+                _database_url(),
+                "postgresql+psycopg://user:pass@pooler.invalid:6543/postgres",
+            )
+
+    def test_transaction_pool_disables_client_pool_and_prepared_statements(self):
+        options = engine_options_for("postgresql+psycopg://example.invalid/postgres", "transaction")
+        self.assertIs(options["poolclass"], NullPool)
+        self.assertIsNone(options["connect_args"]["prepare_threshold"])
+
+    def test_vercel_startup_does_not_run_schema_or_invite_bootstrap(self):
+        vercel_settings = SimpleNamespace(is_production=False, is_vercel=True)
+        with (
+            patch("webapp.main.settings", vercel_settings),
+            patch("webapp.main.init_database") as init_database,
+            patch("webapp.main.bootstrap_invites") as bootstrap_invites,
+        ):
+            startup()
+        init_database.assert_not_called()
+        bootstrap_invites.assert_not_called()
+
+    def test_root_entrypoint_exports_fastapi_app(self):
+        from app import app as vercel_app
+
+        self.assertIs(vercel_app, app)
+
 
 class WebAppApiFlowTest(unittest.TestCase):
     def test_invite_consent_and_cbt_scenario_flow(self):

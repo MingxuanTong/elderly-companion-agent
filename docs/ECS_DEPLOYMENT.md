@@ -25,6 +25,7 @@ cp .env.example .env
 - `INVITE_CODES`：`匿名编号:邀请码` 列表。
 - `ADMIN_PASSWORD`：管理员强密码。
 - `POSTGRES_PASSWORD` 和 `DATABASE_URL` 中的密码，两处保持一致。
+- `DATABASE_POOL_MODE=application`：ECS/Docker 使用应用侧连接池。
 - Azure OpenAI 的 endpoint、key 和 deployment。
 - `DOMAIN`：已解析到本机的域名。
 
