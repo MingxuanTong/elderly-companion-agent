@@ -41,7 +41,10 @@ cp .env.example .env
 
 打开 `http://127.0.0.1:8000`。默认模板中的测试邀请码和管理员密码仅适用于本地开发，部署前必须更换。
 
-阿里云 ECS、PostgreSQL、Nginx、HTTPS 和 OSS 备份步骤见 [ECS 部署手册](docs/ECS_DEPLOYMENT.md)。
+部署文档：
+
+- [Vercel + Supabase 部署手册](docs/VERCEL_SUPABASE_DEPLOYMENT.md)
+- [阿里云 ECS 部署手册](docs/ECS_DEPLOYMENT.md)
 
 ## 1. 当前实验闭环
 

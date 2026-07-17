@@ -15,9 +15,21 @@ def _bool_env(name: str, default: bool = False) -> bool:
     return value.lower() in {"1", "true", "yes", "on"}
 
 
+def _database_url() -> str:
+    value = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "sqlite:///./roleplay_chat.db"
+    if value.startswith("postgres://"):
+        return "postgresql+psycopg://" + value.removeprefix("postgres://")
+    if value.startswith("postgresql://"):
+        return "postgresql+psycopg://" + value.removeprefix("postgresql://")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./roleplay_chat.db")
+    database_url: str = _database_url()
+    database_pool_mode: str = os.getenv(
+        "DATABASE_POOL_MODE", "transaction" if _bool_env("VERCEL", False) else "application"
+    ).lower()
     app_secret: str = os.getenv("APP_SECRET", "local-development-secret-change-me")
     data_encryption_key: str = os.getenv("DATA_ENCRYPTION_KEY", "")
     invite_codes: str = os.getenv("INVITE_CODES", "student-001:demo001,student-002:demo002")
@@ -28,6 +40,7 @@ class Settings:
     max_message_chars: int = int(os.getenv("MAX_MESSAGE_CHARS", "2000"))
     rate_limit_per_minute: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "30"))
     environment: str = os.getenv("APP_ENV", "development")
+    is_vercel: bool = _bool_env("VERCEL", False)
 
     @property
     def is_production(self) -> bool:

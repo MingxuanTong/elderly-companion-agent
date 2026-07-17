@@ -24,7 +24,10 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = create_engine(settings.database_url, poolclass=pool.NullPool)
+    engine_options = {"poolclass": pool.NullPool}
+    if settings.database_pool_mode == "transaction":
+        engine_options["connect_args"] = {"prepare_threshold": None}
+    connectable = create_engine(settings.database_url, **engine_options)
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():

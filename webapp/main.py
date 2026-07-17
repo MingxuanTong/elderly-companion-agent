@@ -4,10 +4,8 @@ import csv
 import io
 import json
 import logging
-import time
-from collections import defaultdict, deque
 from pathlib import Path
-from typing import Deque, Dict, Generator, Optional
+from typing import Generator, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -19,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from webapp.config import settings
 from webapp.database import SessionLocal, init_database
 from webapp.models import Conversation, Participant
+from webapp.rate_limit import enforce_rate_limit
 from webapp.schemas import AdminLogin, ConsentInput, ConversationCreate, InviteLogin, MessageCreate
 from webapp.security import csrf_matches, new_csrf_token, sign_session, verify_session
 from webapp.services import (
@@ -44,9 +43,6 @@ BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="老年人角色扮演对话测试", docs_url=None if settings.is_production else "/docs")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
-rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
-
-
 @app.on_event("startup")
 def startup() -> None:
     if settings.is_production:
@@ -61,9 +57,10 @@ def startup() -> None:
             missing.append("INVITE_CODES")
         if missing:
             raise RuntimeError(f"Production secrets must be configured: {', '.join(missing)}")
-    init_database()
-    with SessionLocal() as db:
-        bootstrap_invites(db)
+    if not settings.is_vercel:
+        init_database()
+        with SessionLocal() as db:
+            bootstrap_invites(db)
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -92,16 +89,6 @@ def current_admin(request: Request) -> str:
 def require_csrf(request: Request, x_csrf_token: Optional[str] = Header(default=None)) -> None:
     if not csrf_matches(request.cookies.get("csrf_token"), x_csrf_token):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="安全校验失败，请刷新页面后重试。")
-
-
-def enforce_rate_limit(key: str) -> None:
-    now = time.monotonic()
-    bucket = rate_buckets[key]
-    while bucket and bucket[0] < now - 60:
-        bucket.popleft()
-    if len(bucket) >= settings.rate_limit_per_minute:
-        raise HTTPException(status_code=429, detail="请求太频繁，请稍后再试。")
-    bucket.append(now)
 
 
 def set_session_cookies(response: Response, *, kind: str, subject: str) -> None:
@@ -190,7 +177,7 @@ def conversation_page(
 
 @app.post("/api/session/invite")
 def invite_login(payload: InviteLogin, request: Request, db: Session = Depends(get_db)):
-    enforce_rate_limit(f"invite:{request.client.host if request.client else 'unknown'}")
+    enforce_rate_limit(db, f"invite:{request.client.host if request.client else 'unknown'}")
     participant = authenticate_invite(db, payload.code)
     if not participant:
         raise HTTPException(401, "邀请码无效或已停用。")
@@ -278,7 +265,7 @@ def message_create(
         raise HTTPException(422, "消息不能为空。")
     if len(content) > settings.max_message_chars:
         raise HTTPException(413, f"单条消息不能超过 {settings.max_message_chars} 个字符。")
-    enforce_rate_limit(f"message:{participant.id}")
+    enforce_rate_limit(db, f"message:{participant.id}")
     conversation = get_owned_conversation(db, conversation_id, participant.id)
     if not conversation:
         raise HTTPException(404)
@@ -347,8 +334,8 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/api/admin/login")
-def admin_login(payload: AdminLogin, request: Request):
-    enforce_rate_limit(f"admin-login:{request.client.host if request.client else 'unknown'}")
+def admin_login(payload: AdminLogin, request: Request, db: Session = Depends(get_db)):
+    enforce_rate_limit(db, f"admin-login:{request.client.host if request.client else 'unknown'}")
     import hmac
 
     if not hmac.compare_digest(payload.password, settings.admin_password):
