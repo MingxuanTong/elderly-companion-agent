@@ -191,23 +191,47 @@ document.addEventListener("DOMContentLoaded", () => {
   if (page === "admin-list") {
     const search = document.getElementById("admin-search");
     const mode = document.getElementById("mode-filter");
+    const version = document.getElementById("version-filter");
     const status = document.getElementById("status-filter");
     const date = document.getElementById("date-filter");
+    const versionPlaceholder = version.options[0].cloneNode(true);
+    const versionOptions = Array.from(version.options).slice(1).map((option) => ({
+      value: option.value,
+      label: option.textContent,
+      mode: option.dataset.mode,
+    }));
+    const updateVersionOptions = () => {
+      const matchingOptions = versionOptions
+        .filter((option) => option.mode === mode.value)
+        .map((item) => {
+          const option = document.createElement("option");
+          option.value = item.value;
+          option.textContent = item.label;
+          return option;
+        });
+      version.replaceChildren(versionPlaceholder.cloneNode(true), ...matchingOptions);
+    };
     const filter = () => {
       const query = search.value.trim().toLowerCase();
       document.querySelectorAll("#conversation-table tr").forEach((row) => {
         row.hidden = Boolean(
           (query && !row.dataset.search.toLowerCase().includes(query)) ||
           (mode.value && row.dataset.mode !== mode.value) ||
+          (version.value && row.dataset.version !== version.value) ||
           (status.value && row.dataset.status !== status.value) ||
           (date.value && row.dataset.date !== date.value)
         );
       });
     };
     search.addEventListener("input", filter);
-    mode.addEventListener("change", filter);
+    mode.addEventListener("change", () => {
+      updateVersionOptions();
+      filter();
+    });
+    version.addEventListener("change", filter);
     status.addEventListener("change", filter);
     date.addEventListener("change", filter);
+    updateVersionOptions();
   }
 
   if (page === "admin-detail") {

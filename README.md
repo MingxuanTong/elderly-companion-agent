@@ -15,6 +15,10 @@ FastAPI 网页允许学生使用独立匿名邀请码登录，选择 Daily Chat 
 
 网页会加密保存完整消息、语境快照、运行标记、模型元数据、耗时、错误和安全事件，并提供管理员查看及 JSON/CSV 导出。管理员的单会话 JSON 下载直接返回与 Agent `dialogue_history` 一致的完整对话数组；CSV 继续包含会话与消息字段。网页中的模式值仍为 `cbt`，但实际调用的是 `LLMCBTAgent`。
 
+每个会话还会在创建时冻结 `agent_version` 和 Agent System Prompt 的 SHA-256 指纹。CBT 与 Daily Chat 分别使用 `CBT_AGENT_VERSION` 和 `DAILY_CHAT_AGENT_VERSION`，两套版本互不影响；修改对应 Prompt 或实现逻辑时，应递增对应环境变量（例如将 `cbt-v1` 改为 `cbt-v2`）。后台可以按模式和版本筛选，详情、完整 JSON 和 CSV 也会展示版本与 Prompt 指纹。每一轮审计事件另存实际运行时版本，因此跨部署恢复的会话仍可识别各轮差异。原有“对话 JSON”继续保持纯 `dialogue_history` 数组，供 Agent 接口直接复用。
+
+管理员选择一个模式及该模式的 Agent 版本后，可以批量导出该组合下全部已结束会话的完整 JSON 或汇总 CSV。查询在服务端执行，不受后台列表 200 条显示上限影响；JSON 包含每个会话的消息、语境和逐轮审计数据，CSV 中没有消息的已结束会话也会保留一行会话元数据。
+
 JSON 导出格式：
 
 ```json

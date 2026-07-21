@@ -13,6 +13,7 @@ from agent_runtime import AgentTurnResult
 from daily_agent import DailyChatAgent
 from llm_cbt import LLMCBTAgent
 from llm_cbt.llm_cbt_agent import SAFETY_KEYWORDS
+from webapp.agent_versions import agent_version_for_mode
 from webapp.config import settings
 from webapp.models import AdminAuditLog, Consent, Conversation, Message, Participant, TurnEvent, utcnow
 from webapp.scenarios import random_scenario
@@ -76,9 +77,12 @@ def record_consent(db: Session, participant_id: str) -> Consent:
 
 def create_conversation(db: Session, participant_id: str, mode: str) -> Conversation:
     scenario: Dict[str, Any] = random_scenario() if mode == "cbt" else {}
+    agent_version = agent_version_for_mode(mode)
     conversation = Conversation(
         participant_id=participant_id,
         mode=mode,
+        agent_version=agent_version.label,
+        agent_prompt_hash=agent_version.prompt_sha256,
         scenario_id=str(scenario.get("id")) if scenario else None,
         scenario_version=str(scenario.get("version")) if scenario else None,
         scenario_snapshot_encrypted=encrypt_json(scenario) if scenario else None,
@@ -114,6 +118,8 @@ def conversation_payload(conversation: Conversation, *, include_scenario: bool =
         "participant_id": conversation.participant_id,
         "participant_label": conversation.participant.label if conversation.participant else "",
         "mode": conversation.mode,
+        "agent_version": conversation.agent_version,
+        "agent_prompt_hash": conversation.agent_prompt_hash,
         "status": conversation.status,
         "scenario_id": conversation.scenario_id,
         "scenario_version": conversation.scenario_version,
@@ -218,11 +224,14 @@ def process_turn(
         )
         db.add(user_message)
         db.flush()
+        runtime_agent_version = agent_version_for_mode(conversation.mode)
         event = TurnEvent(
             conversation_id=conversation.id,
             user_message_id=user_message.id,
             idempotency_key=idempotency_key,
             status="pending",
+            agent_version=runtime_agent_version.label,
+            agent_prompt_hash=runtime_agent_version.prompt_sha256,
         )
         db.add(event)
         db.commit()
@@ -296,7 +305,11 @@ def process_turn(
 def turn_event_payload(event: TurnEvent) -> Dict[str, Any]:
     return {
         "id": event.id,
+        "user_message_id": event.user_message_id,
+        "assistant_message_id": event.assistant_message_id,
         "status": event.status,
+        "agent_version": event.agent_version,
+        "agent_prompt_hash": event.agent_prompt_hash,
         "model": event.model,
         "deployment": event.deployment,
         "api_version": event.api_version,

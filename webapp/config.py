@@ -43,6 +43,8 @@ class Settings:
     invite_codes: str = os.getenv("INVITE_CODES", "student-001:demo001,student-002:demo002")
     admin_password: str = os.getenv("ADMIN_PASSWORD", "change-me")
     consent_version: str = os.getenv("CONSENT_VERSION", "2026-07-v1")
+    cbt_agent_version: str = os.getenv("CBT_AGENT_VERSION", "cbt-v1")
+    daily_chat_agent_version: str = os.getenv("DAILY_CHAT_AGENT_VERSION", "daily-chat-v1")
     cookie_secure: bool = _bool_env("COOKIE_SECURE", False)
     session_hours: int = int(os.getenv("SESSION_HOURS", "12"))
     max_message_chars: int = int(os.getenv("MAX_MESSAGE_CHARS", "2000"))

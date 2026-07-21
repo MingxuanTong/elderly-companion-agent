@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import tempfile
 import unittest
@@ -41,6 +42,7 @@ from webapp.services import (
     full_export_payload,
     process_turn,
 )
+from llm_cbt.prompt import LLM_CBT_SYSTEM_PROMPT
 
 
 class FakeLLMCBTAgent:
@@ -91,6 +93,11 @@ class WebAppServiceTest(unittest.TestCase):
 
     def test_cbt_scenario_is_persistent_and_never_sent_to_agent(self):
         conversation = create_conversation(self.db, self.participant.id, "cbt")
+        self.assertEqual(conversation.agent_version, "cbt-v1")
+        self.assertEqual(
+            conversation.agent_prompt_hash,
+            hashlib.sha256(LLM_CBT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+        )
         first_payload = conversation_payload(conversation)
         scenario_json = json.dumps(first_payload["scenario"], ensure_ascii=False)
         self.assertTrue(conversation.scenario_id)
@@ -120,6 +127,8 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(exported["turn_events"][0]["deployment"], "test-deployment")
         self.assertEqual(exported["turn_events"][0]["api_version"], "test-api-version")
         self.assertEqual(exported["turn_events"][0]["usage"]["total_tokens"], 18)
+        self.assertEqual(exported["turn_events"][0]["agent_version"], "cbt-v1")
+        self.assertEqual(exported["turn_events"][0]["agent_prompt_hash"], conversation.agent_prompt_hash)
         self.assertEqual(
             dialogue_history_payload(self.db.get(Conversation, conversation.id)),
             [
@@ -359,11 +368,21 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertEqual(ended.status_code, 200)
             self.assertEqual(client.get(f"/api/conversations/{conversation_id}").json()["status"], "ended")
 
+            daily_created = client.post("/api/conversations", json={"mode": "daily_chat"}, headers=headers)
+            self.assertEqual(daily_created.status_code, 200)
+            daily_conversation_id = daily_created.json()["id"]
+            client.post(f"/api/conversations/{daily_conversation_id}/end", json={}, headers=headers)
+            active_cbt = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
+            self.assertEqual(active_cbt.status_code, 200)
+            active_cbt_id = active_cbt.json()["id"]
+
             admin_login = client.post("/api/admin/login", json={"password": "test-admin-password"})
             self.assertEqual(admin_login.status_code, 200)
             admin_list = client.get("/admin")
             self.assertEqual(admin_list.status_code, 200)
             self.assertIn("实验会话数据", admin_list.text)
+            self.assertIn("导出全部已结束会话 JSON", admin_list.text)
+            self.assertIn('formaction="/admin/exports/bulk/ended.json"', admin_list.text)
             admin_detail = client.get(f"/admin/conversations/{conversation_id}")
             self.assertEqual(admin_detail.status_code, 200)
             self.assertIn("运行审计", admin_detail.text)
@@ -371,9 +390,33 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertEqual(json_export.status_code, 200)
             self.assertEqual(json_export.json(), [])
             self.assertIn("dialogue-history-", json_export.headers["content-disposition"])
+            full_json_export = client.get(f"/admin/exports/{conversation_id}/full.json")
+            self.assertEqual(full_json_export.status_code, 200)
+            self.assertEqual(full_json_export.json()["agent_version"], "cbt-v1")
+            self.assertTrue(full_json_export.json()["agent_prompt_hash"])
             csv_export = client.get(f"/admin/exports/{conversation_id}.csv")
             self.assertEqual(csv_export.status_code, 200)
             self.assertIn("conversation_id", csv_export.text)
+            self.assertIn("agent_version", csv_export.text)
+            self.assertIn("turn_agent_version", csv_export.text)
+            bulk_export = client.get(
+                "/admin/exports/bulk/ended.csv",
+                params={"mode": "cbt", "agent_version": "cbt-v1"},
+            )
+            self.assertEqual(bulk_export.status_code, 200)
+            self.assertIn(conversation_id, bulk_export.text)
+            self.assertNotIn(daily_conversation_id, bulk_export.text)
+            self.assertNotIn(active_cbt_id, bulk_export.text)
+            self.assertIn("conversation_status", bulk_export.text)
+            self.assertIn("ended", bulk_export.text)
+            bulk_json_export = client.get(
+                "/admin/exports/bulk/ended.json",
+                params={"mode": "cbt", "agent_version": "cbt-v1"},
+            )
+            self.assertEqual(bulk_json_export.status_code, 200)
+            self.assertEqual([item["id"] for item in bulk_json_export.json()], [conversation_id])
+            self.assertEqual(bulk_json_export.json()[0]["status"], "ended")
+            self.assertEqual(bulk_json_export.json()[0]["agent_version"], "cbt-v1")
 
             admin_headers = {"X-CSRF-Token": client.cookies.get("csrf_token")}
             deleted = client.delete(f"/api/admin/conversations/{conversation_id}", headers=admin_headers)

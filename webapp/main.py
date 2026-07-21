@@ -39,6 +39,25 @@ from webapp.services import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("roleplay-chat")
 
+CSV_EXPORT_FIELDS = [
+    "conversation_id",
+    "participant",
+    "mode",
+    "agent_version",
+    "agent_prompt_hash",
+    "turn_agent_version",
+    "turn_agent_prompt_hash",
+    "scenario_id",
+    "scenario_version",
+    "conversation_status",
+    "conversation_started_at",
+    "conversation_ended_at",
+    "sequence",
+    "role",
+    "content",
+    "message_created_at",
+]
+
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="老年人角色扮演对话测试", docs_url=None if settings.is_production else "/docs")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
@@ -326,10 +345,15 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
     conversations = db.scalars(
         select(Conversation).options(selectinload(Conversation.participant)).order_by(Conversation.started_at.desc()).limit(200)
     ).all()
+    agent_versions = db.execute(
+        select(Conversation.mode, Conversation.agent_version)
+        .distinct()
+        .order_by(Conversation.mode, Conversation.agent_version)
+    ).all()
     return templates.TemplateResponse(
         request=request,
         name="admin_list.html",
-        context={"conversations": conversations},
+        context={"conversations": conversations, "agent_versions": agent_versions},
     )
 
 
@@ -358,6 +382,43 @@ def admin_conversation(db: Session, conversation_id: str) -> Conversation:
     if not conversation:
         raise HTTPException(404)
     return conversation
+
+
+def _write_conversation_csv_rows(writer: csv.DictWriter, conversation: Conversation) -> None:
+    payload = full_export_payload(conversation)
+    event_by_message_id = {
+        message_id: event
+        for event in payload["turn_events"]
+        for message_id in (event["user_message_id"], event["assistant_message_id"])
+        if message_id
+    }
+    messages = payload["messages"] or [None]
+    for message in messages:
+        turn_event = event_by_message_id.get(message["id"], {}) if message else {}
+        writer.writerow(
+            {
+                "conversation_id": payload["id"],
+                "participant": payload["participant_label"],
+                "mode": payload["mode"],
+                "agent_version": payload["agent_version"],
+                "agent_prompt_hash": payload["agent_prompt_hash"],
+                "turn_agent_version": turn_event.get("agent_version", ""),
+                "turn_agent_prompt_hash": turn_event.get("agent_prompt_hash", ""),
+                "scenario_id": payload["scenario_id"] or "",
+                "scenario_version": payload["scenario_version"] or "",
+                "conversation_status": payload["status"],
+                "conversation_started_at": payload["started_at"],
+                "conversation_ended_at": payload["ended_at"] or "",
+                "sequence": message["sequence"] if message else "",
+                "role": message["role"] if message else "",
+                "content": message["content"] if message else "",
+                "message_created_at": message["created_at"] if message else "",
+            }
+        )
+
+
+def _safe_filename_fragment(value: str) -> str:
+    return "".join(char if char.isalnum() or char in {"-", "_", "."} else "-" for char in value)
 
 
 @app.get("/admin/conversations/{conversation_id}", response_class=HTMLResponse)
@@ -400,32 +461,102 @@ def admin_export_csv(
     db: Session = Depends(get_db),
 ):
     conversation = admin_conversation(db, conversation_id)
-    payload = full_export_payload(conversation)
     output = io.StringIO()
-    writer = csv.DictWriter(
-        output,
-        fieldnames=["conversation_id", "participant", "mode", "scenario_id", "scenario_version", "sequence", "role", "content", "created_at"],
-    )
+    writer = csv.DictWriter(output, fieldnames=CSV_EXPORT_FIELDS)
     writer.writeheader()
-    for message in payload["messages"]:
-        writer.writerow(
-            {
-                "conversation_id": payload["id"],
-                "participant": payload["participant_label"],
-                "mode": payload["mode"],
-                "scenario_id": payload["scenario_id"] or "",
-                "scenario_version": payload["scenario_version"] or "",
-                "sequence": message["sequence"],
-                "role": message["role"],
-                "content": message["content"],
-                "created_at": message["created_at"],
-            }
-        )
+    _write_conversation_csv_rows(writer, conversation)
     audit_admin(db, "export_csv", conversation_id)
     return Response(
         "\ufeff" + output.getvalue(),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="conversation-{conversation_id}.csv"'},
+    )
+
+
+@app.get("/admin/exports/bulk/ended.csv")
+def admin_export_ended_csv(
+    mode: str = Query(pattern="^(cbt|daily_chat)$"),
+    agent_version: str = Query(min_length=1, max_length=80),
+    admin: str = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    conversations = _ended_conversations(db, mode, agent_version)
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=CSV_EXPORT_FIELDS)
+    writer.writeheader()
+    for conversation in conversations:
+        _write_conversation_csv_rows(writer, conversation)
+    audit_admin(
+        db,
+        "export_ended_conversations_csv",
+        detail=json.dumps(
+            {"mode": mode, "agent_version": agent_version, "conversation_count": len(conversations)},
+            ensure_ascii=False,
+        ),
+    )
+    safe_version = _safe_filename_fragment(agent_version)
+    return Response(
+        "\ufeff" + output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="ended-{mode}-{safe_version}.csv"'},
+    )
+
+
+def _ended_conversations(db: Session, mode: str, agent_version: str) -> list[Conversation]:
+    return list(db.scalars(
+        select(Conversation)
+        .options(
+            selectinload(Conversation.participant),
+            selectinload(Conversation.messages),
+            selectinload(Conversation.turn_events),
+        )
+        .where(
+            Conversation.mode == mode,
+            Conversation.agent_version == agent_version,
+            Conversation.status == "ended",
+        )
+        .order_by(Conversation.started_at.asc())
+    ).all())
+
+
+@app.get("/admin/exports/bulk/ended.json")
+def admin_export_ended_json(
+    mode: str = Query(pattern="^(cbt|daily_chat)$"),
+    agent_version: str = Query(min_length=1, max_length=80),
+    admin: str = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    conversations = _ended_conversations(db, mode, agent_version)
+    payload = [full_export_payload(conversation) for conversation in conversations]
+    audit_admin(
+        db,
+        "export_ended_conversations_json",
+        detail=json.dumps(
+            {"mode": mode, "agent_version": agent_version, "conversation_count": len(conversations)},
+            ensure_ascii=False,
+        ),
+    )
+    safe_version = _safe_filename_fragment(agent_version)
+    return Response(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="ended-{mode}-{safe_version}.json"'},
+    )
+
+
+@app.get("/admin/exports/{conversation_id}/full.json")
+def admin_export_full_json(
+    conversation_id: str,
+    admin: str = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    conversation = admin_conversation(db, conversation_id)
+    payload = full_export_payload(conversation)
+    audit_admin(db, "export_full_json", conversation_id)
+    return Response(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="conversation-{conversation_id}.full.json"'},
     )
 
 
