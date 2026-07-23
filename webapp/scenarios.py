@@ -25,7 +25,7 @@ SCENARIOS: Dict[str, Dict[str, object]] = {
     "loneliness_after_move": {
         "id": "loneliness_after_move",
         "version": "2.0",
-        "title": "搬家后的孤单",
+        "title": "独居与孤独",
         "age": 75,
         "background": "你半年前搬到儿子家附近的小区独自居住，对周围环境还不熟，过去的老邻居都离得很远。",
         "recent_event": "这周儿子出差，连续几天没人来家里；你下楼时看见邻居们聊天，却没有走过去。",
@@ -41,7 +41,7 @@ SCENARIOS: Dict[str, Dict[str, object]] = {
     "loneliness_activity_withdrawal": {
         "id": "loneliness_activity_withdrawal",
         "version": "2.0",
-        "title": "退出活动后的冷清",
+        "title": "独居与孤独",
         "age": 69,
         "background": "你退休后一直参加社区合唱队，最近因为膝盖不舒服，已经一个多月没有去排练。",
         "recent_event": "昨天看到合唱队演出的照片，大家笑得很开心，却没有人单独问你为什么没来。",
@@ -73,7 +73,7 @@ SCENARIOS: Dict[str, Dict[str, object]] = {
     "children_relationship_cancelled_visit": {
         "id": "children_relationship_cancelled_visit",
         "version": "2.0",
-        "title": "子女临时爽约",
+        "title": "子女关系担忧",
         "age": 73,
         "background": "你和老伴一起生活，儿子一家住在外区，平时大约每月回来一次。",
         "recent_event": "儿子原来说好周日带孙子回来吃饭，临时发消息说工作忙来不了；这已经是第二次改期。",
@@ -89,7 +89,7 @@ SCENARIOS: Dict[str, Dict[str, object]] = {
     "children_relationship_disagreement": {
         "id": "children_relationship_disagreement",
         "version": "2.0",
-        "title": "争执后的亲子隔阂",
+        "title": "子女关系担忧",
         "age": 71,
         "background": "你一个人住，女儿每周都会打电话，也常帮你处理网上缴费和挂号。",
         "recent_event": "上次通话时，女儿劝你别再骑电动车去远处买菜；你觉得她管得太多，两个人说话都重了。",
@@ -121,7 +121,7 @@ SCENARIOS: Dict[str, Dict[str, object]] = {
     "health_anxiety_palpitations": {
         "id": "health_anxiety_palpitations",
         "version": "2.0",
-        "title": "心慌引起的担忧",
+        "title": "身体不适与健康担忧",
         "age": 74,
         "background": "你和老伴一起生活，平时按医嘱服用降压药，最近一次常规检查没有发现新的问题。",
         "recent_event": "昨天下午喝了浓茶后心跳得快，休息一会儿缓解了，今天仍忍不住留意心跳。",
@@ -137,7 +137,7 @@ SCENARIOS: Dict[str, Dict[str, object]] = {
     "health_anxiety_test_result": {
         "id": "health_anxiety_test_result",
         "version": "2.0",
-        "title": "体检指标与健康担忧",
+        "title": "身体不适与健康担忧",
         "age": 67,
         "background": "你独自生活，平时身体基本稳定，最近参加了社区组织的常规体检。",
         "recent_event": "体检报告上有一项指标旁边标了向上的箭头，医生预约在三天后解释，你还不知道具体意味着什么。",

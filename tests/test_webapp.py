@@ -180,6 +180,14 @@ class WebAppServiceTest(unittest.TestCase):
             for field in expected_fields:
                 self.assertIsInstance(scenario[field], str)
                 self.assertTrue(scenario[field].strip())
+        expected_titles = {
+            "loneliness": "独居与孤独",
+            "children_relationship": "子女关系担忧",
+            "health_anxiety": "身体不适与健康担忧",
+        }
+        for scenario_id, scenario in SCENARIOS.items():
+            theme = next(theme for theme in expected_titles if scenario_id.startswith(theme))
+            self.assertEqual(scenario["title"], expected_titles[theme])
 
     def test_daily_chat_has_no_scenario(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
@@ -528,14 +536,28 @@ class WebAppApiFlowTest(unittest.TestCase):
                 params={"mode": "cbt", "agent_version": "cbt-v1"},
             )
             self.assertEqual(dialogue_json_export.status_code, 200)
-            self.assertEqual(dialogue_json_export.json(), [{"history_dialogue": []}])
+            history_key = f"history_dialogue_{created.json()['scenario_id']}"
+            self.assertEqual(dialogue_json_export.json(), [{history_key: []}])
             self.assertEqual(
                 list(dialogue_json_export.json()[0]),
-                ["history_dialogue"],
+                [history_key],
             )
+            self.assertNotIn("history_dialogue", dialogue_json_export.json()[0])
             self.assertNotIn(conversation_id, dialogue_json_export.text)
             self.assertNotIn(daily_conversation_id, dialogue_json_export.text)
             self.assertNotIn(active_cbt_id, dialogue_json_export.text)
+            daily_dialogue_json_export = client.get(
+                "/admin/exports/bulk/ended-dialogues.json",
+                params={
+                    "mode": "daily_chat",
+                    "agent_version": daily_created.json()["agent_version"],
+                },
+            )
+            self.assertEqual(daily_dialogue_json_export.status_code, 200)
+            self.assertEqual(
+                daily_dialogue_json_export.json(),
+                [{"history_dialogue_daily_chat": []}],
+            )
             bulk_json_export = client.get(
                 "/admin/exports/bulk/ended.json",
                 params={"mode": "cbt", "agent_version": "cbt-v1"},

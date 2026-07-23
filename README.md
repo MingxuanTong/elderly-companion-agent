@@ -21,7 +21,7 @@ FastAPI 网页允许学生使用独立匿名邀请码登录，选择 Daily Chat 
 
 每个会话还会在创建时冻结 `agent_version` 和 Agent System Prompt 的 SHA-256 指纹。CBT 与 Daily Chat 分别使用 `CBT_AGENT_VERSION` 和 `DAILY_CHAT_AGENT_VERSION`，两套版本互不影响；修改对应 Prompt 或实现逻辑时，应递增对应环境变量（例如将 `cbt-v1` 改为 `cbt-v2`）。后台可以按模式和版本筛选，详情、完整 JSON 和单会话 CSV 会展示版本与 Prompt 指纹。每一轮审计事件另存实际运行时版本，因此跨部署恢复的会话仍可识别各轮差异。原有“对话 JSON”继续保持纯 `dialogue_history` 数组，供 Agent 接口直接复用。
 
-管理员选择一个模式及该模式的 Agent 版本后，可以批量导出该组合下全部已结束会话。完整 JSON 格式保持不变，包含每个会话的消息、语境和逐轮审计数据；精简对话 JSON 中每个会话只包含 `history_dialogue`。查询在服务端执行，不受后台列表 200 条显示上限影响，没有消息的会话写为 `{"history_dialogue": []}`。
+管理员选择一个模式及该模式的 Agent 版本后，可以批量导出该组合下全部已结束会话。完整 JSON 格式保持不变，包含每个会话的消息、语境和逐轮审计数据；精简对话 JSON 中每个会话只包含带主题的对话字段，例如 `history_dialogue_loneliness`、`history_dialogue_children_relationship` 或 `history_dialogue_health_anxiety`，Daily Chat 使用 `history_dialogue_daily_chat`。查询在服务端执行，不受后台列表 200 条显示上限影响，没有消息的会话对应值为 `[]`。
 
 JSON 导出格式：
 

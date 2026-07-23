@@ -458,6 +458,11 @@ def _safe_filename_fragment(value: str) -> str:
     return "".join(char if char.isalnum() or char in {"-", "_", "."} else "-" for char in value)
 
 
+def _history_dialogue_export_key(conversation: Conversation) -> str:
+    topic = conversation.scenario_id or conversation.mode
+    return f"history_dialogue_{topic}"
+
+
 @app.get("/admin/conversations/{conversation_id}", response_class=HTMLResponse)
 def admin_conversation_page(
     conversation_id: str,
@@ -519,7 +524,7 @@ def admin_export_ended_dialogues_json(
 ):
     conversations = _ended_conversations(db, mode, agent_version)
     payload = [
-        {"history_dialogue": dialogue_history_payload(conversation)}
+        {_history_dialogue_export_key(conversation): dialogue_history_payload(conversation)}
         for conversation in conversations
     ]
     audit_admin(
