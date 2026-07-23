@@ -1,7 +1,13 @@
 {% extends "base.html" %}
 {% block title %}实验首页 · 陪伴对话实验室{% endblock %}
 {% block page %}home{% endblock %}
-{% block header_actions %}<span class="participant-pill">{{ participant.label }}</span>{% endblock %}
+{% block header_actions %}
+<div class="header-actions">
+  <span class="participant-pill">{{ participant.label }}</span>
+  <a class="header-button" href="#conversation-history">对话历史</a>
+  <button id="logout-button" class="header-button danger" type="button">退出登录</button>
+</div>
+{% endblock %}
 {% block content %}
 <section class="dashboard-shell">
   <div class="hero-panel">
@@ -28,6 +34,31 @@
     </div>
   </div>
 
+  <section class="roleplay-brief" aria-labelledby="roleplay-title">
+    <span class="roleplay-icon" aria-hidden="true">扮</span>
+    <div>
+      <p>ROLEPLAY TASK</p>
+      <h2 id="roleplay-title">根据角色信息，模拟老人进行对话</h2>
+    </div>
+    <p>本项目主要用于测试面向老年人场景的 CBT 对话平台。你将根据系统提供的信息，模拟老年人的身份和说话方式，与 Agent 展开多轮对话，帮助研究团队观察和评估平台的对话表现。</p>
+  </section>
+
+  <section class="cbt-intro" aria-labelledby="cbt-intro-title">
+    <div class="cbt-intro-heading">
+      <div>
+        <p class="eyebrow">ABOUT CBT</p>
+        <h2 id="cbt-intro-title">什么是 CBT？</h2>
+      </div>
+      <p class="cbt-intro-copy">认知行为疗法（Cognitive Behavioral Therapy，CBT）关注具体情境中想法、情绪与行为之间的相互影响，帮助人们更清楚地理解困扰，并寻找更平衡、可行的应对方式。</p>
+    </div>
+    <div class="cbt-steps">
+      <article><span>01</span><strong>从具体经历开始</strong><small>说清发生了什么，以及当时最先冒出的想法和感受。</small></article>
+      <article><span>02</span><strong>一起理解与核对</strong><small>结合已经说出的事实，看看是否还有例外或不同的理解角度。</small></article>
+      <article><span>03</span><strong>找到一个小行动</strong><small>形成更平衡的看法，再商量一件当天可以尝试的小事。</small></article>
+    </div>
+    <p class="cbt-disclaimer">本项目仅用于课堂角色扮演研究和系统测试，不提供正式心理治疗、医疗诊断或紧急救援服务。</p>
+  </section>
+
   {% if not consented %}
   <section class="consent-card" id="consent-card">
     <span class="consent-icon">!</span>
@@ -40,7 +71,7 @@
   </section>
   {% endif %}
 
-  <section class="history-section">
+  <section class="history-section" id="conversation-history" tabindex="-1">
     <div class="section-heading">
       <div><p class="eyebrow">SESSION ARCHIVE</p><h2>最近会话</h2></div>
       <span>{{ conversations|length }} 个会话</span>

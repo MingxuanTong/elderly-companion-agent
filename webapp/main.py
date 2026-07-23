@@ -4,8 +4,10 @@ import csv
 import io
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Generator, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -62,6 +64,20 @@ BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="老年人角色扮演对话测试", docs_url=None if settings.is_production else "/docs")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
+
+
+def format_utc8(value: datetime | str | None) -> str:
+    if value is None:
+        return ""
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M")
+
+
+templates.env.filters["utc8"] = format_utc8
+
+
 @app.on_event("startup")
 def startup() -> None:
     if settings.is_production:
@@ -203,6 +219,27 @@ def invite_login(payload: InviteLogin, request: Request, db: Session = Depends(g
     response = JSONResponse({"ok": True, "participant": participant.label})
     set_session_cookies(response, kind="participant", subject=participant.id)
     logger.info("participant_login participant=%s", participant.id)
+    return response
+
+
+@app.post("/api/session/logout", dependencies=[Depends(require_csrf)])
+def participant_logout(participant: Participant = Depends(current_participant)):
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(
+        "participant_session",
+        path="/",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="strict",
+    )
+    response.delete_cookie(
+        "csrf_token",
+        path="/",
+        httponly=False,
+        secure=settings.cookie_secure,
+        samesite="strict",
+    )
+    logger.info("participant_logout participant=%s", participant.id)
     return response
 
 
@@ -473,22 +510,21 @@ def admin_export_csv(
     )
 
 
-@app.get("/admin/exports/bulk/ended.csv")
-def admin_export_ended_csv(
+@app.get("/admin/exports/bulk/ended-dialogues.json")
+def admin_export_ended_dialogues_json(
     mode: str = Query(pattern="^(cbt|daily_chat)$"),
     agent_version: str = Query(min_length=1, max_length=80),
     admin: str = Depends(current_admin),
     db: Session = Depends(get_db),
 ):
     conversations = _ended_conversations(db, mode, agent_version)
-    output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=CSV_EXPORT_FIELDS)
-    writer.writeheader()
-    for conversation in conversations:
-        _write_conversation_csv_rows(writer, conversation)
+    payload = [
+        {"history_dialogue": dialogue_history_payload(conversation)}
+        for conversation in conversations
+    ]
     audit_admin(
         db,
-        "export_ended_conversations_csv",
+        "export_ended_conversation_dialogues_json",
         detail=json.dumps(
             {"mode": mode, "agent_version": agent_version, "conversation_count": len(conversations)},
             ensure_ascii=False,
@@ -496,9 +532,9 @@ def admin_export_ended_csv(
     )
     safe_version = _safe_filename_fragment(agent_version)
     return Response(
-        "\ufeff" + output.getvalue(),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="ended-{mode}-{safe_version}.csv"'},
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="dialogues-{mode}-{safe_version}.json"'},
     )
 
 

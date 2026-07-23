@@ -13,7 +13,7 @@
     <select id="status-filter" aria-label="按状态筛选"><option value="">全部状态</option><option value="active">进行中</option><option value="ended">已结束</option></select>
     <input id="date-filter" type="date" aria-label="按开始日期筛选">
   </div>
-  <div class="bulk-export-bar"><span>选择模式和版本；批量数据集仅包含已结束会话。</span><button type="submit" formaction="/admin/exports/bulk/ended.json">导出全部已结束会话 JSON</button><button type="submit" formaction="/admin/exports/bulk/ended.csv">导出 CSV</button></div>
+  <div class="bulk-export-bar"><span>选择模式和版本；批量数据集仅包含已结束会话。</span><button type="submit" formaction="/admin/exports/bulk/ended.json">导出全部已结束会话 JSON</button><button type="submit" formaction="/admin/exports/bulk/ended-dialogues.json">导出对话 JSON</button></div>
   </form>
   <div class="data-table-wrap">
     <table class="data-table">

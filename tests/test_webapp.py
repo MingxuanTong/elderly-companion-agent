@@ -30,10 +30,11 @@ from azure_chat_client import ChatCompletionResult
 from azure_chat_client import AzureChatCompletionsClient
 from webapp.config import _database_url
 from webapp.database import Base, engine_options_for
-from webapp.main import app, startup
+from webapp.main import app, format_utc8, startup
 from webapp.models import Conversation, Participant, RateLimitBucket, TurnEvent
 from webapp.rate_limit import _increment_bucket, _key_hash, enforce_rate_limit
 from webapp.security import decrypt_text, encrypt_text, hash_secret
+from webapp.scenarios import SCENARIOS
 from webapp.services import (
     confirm_scenario,
     conversation_payload,
@@ -99,8 +100,8 @@ class WebAppServiceTest(unittest.TestCase):
             hashlib.sha256(LLM_CBT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
         )
         first_payload = conversation_payload(conversation)
-        scenario_json = json.dumps(first_payload["scenario"], ensure_ascii=False)
         self.assertTrue(conversation.scenario_id)
+        self.assertEqual(conversation.scenario_version, "2.0")
         self.assertNotIn(first_payload["scenario"]["opening"], conversation.scenario_snapshot_encrypted)
 
         self.db.expire_all()
@@ -116,8 +117,18 @@ class WebAppServiceTest(unittest.TestCase):
             cbt_factory=FakeLLMCBTAgent,
         )
         sent_json = json.dumps(FakeLLMCBTAgent.histories[-1], ensure_ascii=False)
-        self.assertNotIn(first_payload["scenario"]["background"], sent_json)
-        self.assertNotIn(first_payload["scenario"]["opening"], sent_json)
+        for private_field in (
+            "background",
+            "recent_event",
+            "automatic_thought",
+            "deeper_meaning",
+            "intermediate_belief",
+            "emotion",
+            "coping_strategy",
+            "resources",
+            "opening",
+        ):
+            self.assertNotIn(first_payload["scenario"][private_field], sent_json)
         self.assertEqual(result["trace"]["implementation"], "llm_prompt_only")
 
         self.db.expire_all()
@@ -136,6 +147,39 @@ class WebAppServiceTest(unittest.TestCase):
                 {"role": "agent", "content": "听起来您这两天心里很不好受。"},
             ],
         )
+    def test_all_cbt_scenarios_use_ccd_inspired_version_two_schema(self):
+        expected_fields = {
+            "background",
+            "recent_event",
+            "automatic_thought",
+            "deeper_meaning",
+            "intermediate_belief",
+            "emotion",
+            "behavior",
+            "coping_strategy",
+            "resources",
+            "opening",
+        }
+        self.assertEqual(
+            set(SCENARIOS),
+            {
+                "loneliness",
+                "loneliness_after_move",
+                "loneliness_activity_withdrawal",
+                "children_relationship",
+                "children_relationship_cancelled_visit",
+                "children_relationship_disagreement",
+                "health_anxiety",
+                "health_anxiety_palpitations",
+                "health_anxiety_test_result",
+            },
+        )
+        for scenario in SCENARIOS.values():
+            self.assertEqual(scenario["version"], "2.0")
+            self.assertTrue(expected_fields.issubset(scenario))
+            for field in expected_fields:
+                self.assertIsInstance(scenario[field], str)
+                self.assertTrue(scenario[field].strip())
 
     def test_daily_chat_has_no_scenario(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
@@ -150,6 +194,12 @@ class WebAppServiceTest(unittest.TestCase):
             daily_factory=FakeDailyAgent,
         )
         self.assertEqual(result["reply"], "我在听呢。")
+
+    def test_conversation_time_is_displayed_in_utc8(self):
+        self.assertEqual(
+            format_utc8("2026-07-23T02:03:00+00:00"),
+            "2026-07-23 10:03",
+        )
 
     def test_llm_cbt_is_stateless_and_receives_persisted_history(self):
         conversation = create_conversation(self.db, self.participant.id, "cbt")
@@ -325,6 +375,33 @@ class VercelDeploymentTest(unittest.TestCase):
 
 
 class WebAppApiFlowTest(unittest.TestCase):
+    def test_home_navigation_and_participant_logout(self):
+        with TestClient(app) as client:
+            login = client.post("/api/session/invite", json={"code": "test-invite"})
+            self.assertEqual(login.status_code, 200)
+            csrf = client.cookies.get("csrf_token")
+
+            home = client.get("/app")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn('href="#conversation-history"', home.text)
+            self.assertIn('id="conversation-history"', home.text)
+            self.assertIn('id="logout-button"', home.text)
+            self.assertIn("/static/app.js?v=20260723-9", home.text)
+
+            rejected = client.post("/api/session/logout")
+            self.assertEqual(rejected.status_code, 403)
+            logged_out = client.post(
+                "/api/session/logout",
+                json={},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(logged_out.status_code, 200)
+            self.assertTrue(logged_out.json()["ok"])
+            self.assertIsNone(client.cookies.get("participant_session"))
+            self.assertIsNone(client.cookies.get("csrf_token"))
+            self.assertEqual(client.get("/app").status_code, 401)
+            self.assertIn("输入你的实验邀请码", client.get("/").text)
+
     def test_invite_consent_and_cbt_scenario_flow(self):
         with TestClient(app) as client:
             landing = client.get("/")
@@ -347,10 +424,27 @@ class WebAppApiFlowTest(unittest.TestCase):
             scenario_page = client.get(f"/conversations/{conversation_id}")
             self.assertEqual(scenario_page.status_code, 200)
             self.assertIn("下面的信息只会展示给你", scenario_page.text)
+            self.assertIn("情境版本 2.0", scenario_page.text)
+            self.assertIn("当时想到", scenario_page.text)
+            self.assertIn("最怕意味", scenario_page.text)
+            self.assertIn("心里规则", scenario_page.text)
+            self.assertIn("可用线索", scenario_page.text)
+            self.assertIn('id="exit-experiment"', scenario_page.text)
+            self.assertIn("/static/app.js?v=20260723-9", scenario_page.text)
+            self.assertIn("你掌握的角色信息", scenario_page.text)
+
+            abandoned = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
+            self.assertEqual(abandoned.status_code, 200)
+            abandoned_id = abandoned.json()["id"]
+            discarded = client.delete(f"/api/conversations/{abandoned_id}", headers=headers)
+            self.assertEqual(discarded.status_code, 200)
+            self.assertEqual(client.get(f"/api/conversations/{abandoned_id}").status_code, 404)
+            self.assertNotIn(abandoned_id, client.get("/app").text)
 
             scenario = client.get(f"/api/conversations/{conversation_id}/scenario")
             self.assertEqual(scenario.status_code, 200)
             self.assertFalse(scenario.json()["confirmed"])
+            self.assertEqual(scenario.json()["scenario_version"], "2.0")
             confirmed = client.post(
                 f"/api/conversations/{conversation_id}/scenario/confirm",
                 json={},
@@ -364,6 +458,31 @@ class WebAppApiFlowTest(unittest.TestCase):
             chat_page = client.get(f"/conversations/{conversation_id}")
             self.assertEqual(chat_page.status_code, 200)
             self.assertIn("语境卡仅供你查看", chat_page.text)
+            self.assertIn("请参考左侧“我的角色语境”", chat_page.text)
+            self.assertIn("你也可以直接参考其中的“开场参考”", chat_page.text)
+            self.assertIn('id="chat-resizer"', chat_page.text)
+            self.assertIn('role="separator"', chat_page.text)
+            self.assertIn('aria-valuenow="360"', chat_page.text)
+            self.assertIn('class="chat-heading-meta"', chat_page.text)
+            sidebar_html = chat_page.text.split('<aside class="chat-sidebar">', 1)[1].split("</aside>", 1)[0]
+            self.assertNotIn("匿名参与者", sidebar_html)
+            self.assertNotIn("开始时间", sidebar_html)
+            self.assertNotIn("SESSION", sidebar_html)
+            for field in (
+                "background",
+                "recent_event",
+                "automatic_thought",
+                "deeper_meaning",
+                "intermediate_belief",
+                "emotion",
+                "behavior",
+                "coping_strategy",
+                "resources",
+                "opening",
+            ):
+                self.assertIn(restored.json()["scenario"][field], chat_page.text)
+            for rule in restored.json()["scenario"]["rules"]:
+                self.assertIn(rule, chat_page.text)
             ended = client.post(f"/api/conversations/{conversation_id}/end", json={}, headers=headers)
             self.assertEqual(ended.status_code, 200)
             self.assertEqual(client.get(f"/api/conversations/{conversation_id}").json()["status"], "ended")
@@ -383,6 +502,11 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertIn("实验会话数据", admin_list.text)
             self.assertIn("导出全部已结束会话 JSON", admin_list.text)
             self.assertIn('formaction="/admin/exports/bulk/ended.json"', admin_list.text)
+            self.assertIn("导出对话 JSON", admin_list.text)
+            self.assertIn(
+                'formaction="/admin/exports/bulk/ended-dialogues.json"',
+                admin_list.text,
+            )
             admin_detail = client.get(f"/admin/conversations/{conversation_id}")
             self.assertEqual(admin_detail.status_code, 200)
             self.assertIn("运行审计", admin_detail.text)
@@ -399,16 +523,19 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertIn("conversation_id", csv_export.text)
             self.assertIn("agent_version", csv_export.text)
             self.assertIn("turn_agent_version", csv_export.text)
-            bulk_export = client.get(
-                "/admin/exports/bulk/ended.csv",
+            dialogue_json_export = client.get(
+                "/admin/exports/bulk/ended-dialogues.json",
                 params={"mode": "cbt", "agent_version": "cbt-v1"},
             )
-            self.assertEqual(bulk_export.status_code, 200)
-            self.assertIn(conversation_id, bulk_export.text)
-            self.assertNotIn(daily_conversation_id, bulk_export.text)
-            self.assertNotIn(active_cbt_id, bulk_export.text)
-            self.assertIn("conversation_status", bulk_export.text)
-            self.assertIn("ended", bulk_export.text)
+            self.assertEqual(dialogue_json_export.status_code, 200)
+            self.assertEqual(dialogue_json_export.json(), [{"history_dialogue": []}])
+            self.assertEqual(
+                list(dialogue_json_export.json()[0]),
+                ["history_dialogue"],
+            )
+            self.assertNotIn(conversation_id, dialogue_json_export.text)
+            self.assertNotIn(daily_conversation_id, dialogue_json_export.text)
+            self.assertNotIn(active_cbt_id, dialogue_json_export.text)
             bulk_json_export = client.get(
                 "/admin/exports/bulk/ended.json",
                 params={"mode": "cbt", "agent_version": "cbt-v1"},

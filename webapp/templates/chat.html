@@ -5,18 +5,33 @@
 {% block content %}
 <section class="chat-shell" data-conversation-id="{{ conversation.id }}">
   <aside class="chat-sidebar">
-    <div class="live-badge"><i></i> 实验进行中</div>
-    <p class="eyebrow">SESSION</p>
-    <h1>{{ "CBT Agent" if conversation.mode == "cbt" else "Daily Chat" }}</h1>
-    <div class="session-meta"><span>匿名参与者</span><strong>{{ conversation.participant_label }}</strong></div>
-    <div class="session-meta"><span>开始时间</span><strong>{{ conversation.started_at[:16]|replace("T", " ") }}</strong></div>
     {% if conversation.scenario %}
     <details class="scenario-mini" open>
-      <summary>我的角色语境 <span>⌄</span></summary>
-      <div>
-        <strong>{{ conversation.scenario.title }} · {{ conversation.scenario.age }} 岁</strong>
-        <p>{{ conversation.scenario.background }}</p>
-        <p class="mini-opening">开场参考：{{ conversation.scenario.opening }}</p>
+      <summary><span>我的角色语境</span><i>展开 / 收起</i></summary>
+      <div class="scenario-mini-content">
+        <div class="scenario-mini-identity">
+          <span>{{ conversation.scenario.age }}<small>岁</small></span>
+          <div>
+            <strong>{{ conversation.scenario.title }}</strong>
+            <small>情境版本 {{ conversation.scenario.version }}</small>
+          </div>
+        </div>
+        <dl class="scenario-context-list">
+          <div><dt>生活背景</dt><dd>{{ conversation.scenario.background }}</dd></div>
+          <div><dt>最近发生</dt><dd>{{ conversation.scenario.recent_event }}</dd></div>
+          <div><dt>当时想到</dt><dd>“{{ conversation.scenario.automatic_thought }}”</dd></div>
+          <div><dt>最怕意味</dt><dd>{{ conversation.scenario.deeper_meaning }}</dd></div>
+          <div><dt>心里规则</dt><dd>{{ conversation.scenario.intermediate_belief }}</dd></div>
+          <div><dt>内心感受</dt><dd>{{ conversation.scenario.emotion }}</dd></div>
+          <div><dt>当前表现</dt><dd>{{ conversation.scenario.behavior }}</dd></div>
+          <div><dt>应对方式</dt><dd>{{ conversation.scenario.coping_strategy|default(conversation.scenario.behavior, true) }}</dd></div>
+          <div><dt>可用线索</dt><dd>{{ conversation.scenario.resources }}</dd></div>
+        </dl>
+        <div class="mini-opening"><span>开场参考</span><p>“{{ conversation.scenario.opening }}”</p></div>
+        <div class="scenario-mini-rules">
+          <strong>扮演提示</strong>
+          <ul>{% for rule in conversation.scenario.rules %}<li>{{ rule }}</li>{% endfor %}</ul>
+        </div>
       </div>
     </details>
     {% else %}
@@ -24,14 +39,40 @@
     {% endif %}
     <p class="privacy-note">语境卡仅供你查看，不会发送给 Agent。</p>
   </aside>
+  <div
+    id="chat-resizer"
+    class="chat-resizer"
+    role="separator"
+    aria-label="调整 Session 与对话记录的宽度"
+    aria-orientation="vertical"
+    aria-valuemin="300"
+    aria-valuemax="560"
+    aria-valuenow="360"
+    tabindex="0"
+  ></div>
   <div class="chat-main">
     <div class="chat-heading">
-      <div><p class="eyebrow">CONVERSATION</p><h2>对话记录</h2></div>
-      <span class="ai-label">AI 生成内容</span>
+      <div>
+        <p class="eyebrow">SESSION · {{ "CBT Agent" if conversation.mode == "cbt" else "Daily Chat" }}</p>
+        <h2>对话记录</h2>
+      </div>
+      <div class="chat-heading-meta">
+        <span class="chat-live-status"><i></i>{{ "实验进行中" if conversation.status == "active" else "实验已结束" }}</span>
+        <span class="chat-meta-item"><small>匿名参与者</small><strong>{{ conversation.participant_label }}</strong></span>
+        <span class="chat-meta-item"><small>开始时间（UTC+8）</small><strong>{{ conversation.started_at|utc8 }}</strong></span>
+        <span class="ai-label">AI 生成内容</span>
+      </div>
     </div>
     <div id="message-list" class="message-list" aria-live="polite">
       {% if not conversation.messages %}
-      <div class="chat-empty" id="chat-empty"><span>02</span><p>准备好后，用角色的口吻说出第一句话。</p></div>
+      <div class="chat-empty" id="chat-empty">
+        <span>02</span>
+        {% if conversation.scenario %}
+        <p>准备好后，请参考左侧“我的角色语境”，用角色的口吻说出第一句话。你也可以直接参考其中的“开场参考”。</p>
+        {% else %}
+        <p>准备好后，用自然的老人说话方式开始这次日常对话。</p>
+        {% endif %}
+      </div>
       {% endif %}
       {% for message in conversation.messages %}
       <div class="message {{ 'user' if message.role == 'elderly' else 'agent' }}">

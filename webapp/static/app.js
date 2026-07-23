@@ -71,6 +71,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (page === "home") {
+    document.getElementById("logout-button")?.addEventListener("click", async (event) => {
+      const logoutButton = event.currentTarget;
+      setBusy(logoutButton, true, "正在退出……");
+      try {
+        await api("/api/session/logout", { method: "POST", body: "{}" });
+        window.location.href = "/";
+      } catch (err) {
+        showToast(err.message);
+        setBusy(logoutButton, false);
+      }
+    });
     const check = document.getElementById("consent-check");
     const consentButton = document.getElementById("consent-button");
     if (check) check.addEventListener("change", () => { consentButton.disabled = !check.checked; });
@@ -99,6 +110,18 @@ document.addEventListener("DOMContentLoaded", () => {
   if (page === "scenario") {
     const shell = document.querySelector(".scenario-shell");
     const button = document.getElementById("confirm-scenario");
+    document.getElementById("exit-experiment")?.addEventListener("click", async (event) => {
+      const exitButton = event.currentTarget;
+      if (!window.confirm("退出后将永久删除本次会话，确定退出吗？")) return;
+      setBusy(exitButton, true, "正在退出……");
+      try {
+        await api(`/api/conversations/${shell.dataset.conversationId}`, { method: "DELETE" });
+        window.location.href = "/app";
+      } catch (err) {
+        showToast(err.message);
+        setBusy(exitButton, false);
+      }
+    });
     button.addEventListener("click", async () => {
       setBusy(button, true, "正在进入角色……");
       try {
@@ -117,6 +140,66 @@ document.addEventListener("DOMContentLoaded", () => {
     const input = document.getElementById("message-input");
     const count = document.getElementById("char-count");
     const list = document.getElementById("message-list");
+    const resizer = document.getElementById("chat-resizer");
+    const panelWidthKey = "roleplay-session-panel-width-v2";
+    const minPanelWidth = 300;
+    const defaultPanelWidth = 360;
+    const maxPanelWidth = () => Math.min(560, Math.max(minPanelWidth, window.innerWidth - 560));
+    const setPanelWidth = (width, persist = false) => {
+      const nextWidth = Math.round(Math.min(maxPanelWidth(), Math.max(minPanelWidth, width)));
+      shell.style.setProperty("--session-panel-width", `${nextWidth}px`);
+      resizer?.setAttribute("aria-valuenow", String(nextWidth));
+      resizer?.setAttribute("aria-valuemax", String(maxPanelWidth()));
+      if (persist) {
+        try { window.localStorage.setItem(panelWidthKey, String(nextWidth)); } catch (_err) { /* Storage may be unavailable. */ }
+      }
+      return nextWidth;
+    };
+    if (resizer) {
+      let initialWidth = defaultPanelWidth;
+      try {
+        const savedWidth = Number(window.localStorage.getItem(panelWidthKey));
+        if (Number.isFinite(savedWidth) && savedWidth > 0) initialWidth = savedWidth;
+      } catch (_err) { /* Use the default width. */ }
+      setPanelWidth(initialWidth);
+
+      let dragging = false;
+      const finishResize = (event) => {
+        if (!dragging) return;
+        dragging = false;
+        document.body.classList.remove("resizing-chat");
+        if (resizer.hasPointerCapture?.(event.pointerId)) resizer.releasePointerCapture(event.pointerId);
+        const currentWidth = Number.parseFloat(getComputedStyle(shell).getPropertyValue("--session-panel-width"));
+        setPanelWidth(currentWidth, true);
+      };
+      resizer.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        dragging = true;
+        resizer.setPointerCapture(event.pointerId);
+        document.body.classList.add("resizing-chat");
+      });
+      resizer.addEventListener("pointermove", (event) => {
+        if (!dragging) return;
+        setPanelWidth(event.clientX - shell.getBoundingClientRect().left);
+      });
+      resizer.addEventListener("pointerup", finishResize);
+      resizer.addEventListener("pointercancel", finishResize);
+      resizer.addEventListener("dblclick", () => setPanelWidth(defaultPanelWidth, true));
+      resizer.addEventListener("keydown", (event) => {
+        const currentWidth = Number.parseFloat(getComputedStyle(shell).getPropertyValue("--session-panel-width"));
+        let nextWidth = currentWidth;
+        if (event.key === "ArrowLeft") nextWidth -= 20;
+        else if (event.key === "ArrowRight") nextWidth += 20;
+        else if (event.key === "Home") nextWidth = minPanelWidth;
+        else if (event.key === "End") nextWidth = maxPanelWidth();
+        else return;
+        event.preventDefault();
+        setPanelWidth(nextWidth, true);
+      });
+      window.addEventListener("resize", () => setPanelWidth(
+        Number.parseFloat(getComputedStyle(shell).getPropertyValue("--session-panel-width")),
+      ));
+    }
     list.scrollTop = list.scrollHeight;
     document.getElementById("end-conversation")?.addEventListener("click", async () => {
       try {

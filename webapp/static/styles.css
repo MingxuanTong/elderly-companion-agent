@@ -13,7 +13,7 @@
   --shadow: 0 24px 60px rgba(23, 35, 28, .1);
 }
 * { box-sizing: border-box; }
-html { min-height: 100%; background: var(--paper); }
+html { min-height: 100%; background: var(--paper); scroll-behavior: smooth; }
 body { margin: 0; min-height: 100vh; color: var(--ink); background: var(--paper); font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
 button, input, textarea, select { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -25,6 +25,7 @@ a { color: inherit; text-decoration: none; }
 .brand small { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; letter-spacing: .16em; }
 .participant-pill, .ai-label { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; background: var(--cream); }
 .text-link { font-size: 13px; border-bottom: 1px solid var(--ink); padding-bottom: 3px; }
+.text-link-button { border: 0; border-bottom: 1px solid var(--ink); background: transparent; color: inherit; cursor: pointer; }
 .header-actions { display: flex; gap: 8px; }
 .header-button { border: 1px solid var(--green); color: var(--green); background: transparent; border-radius: 3px; padding: 8px 12px; cursor: pointer; font-size: 12px; }
 .header-button.danger { border-color: #b55241; color: #9d3e31; }
@@ -67,13 +68,29 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
 .mode-card strong { font: 28px Georgia, serif; margin-bottom: 7px; }
 .mode-card small { opacity: .68; }
 .mode-arrow { margin-top: 30px; font-size: 13px; font-weight: 700; }
+.cbt-intro { margin-top: 24px; padding: clamp(28px, 5vw, 52px); background: var(--cream); border-top: 5px solid var(--green); }
+.cbt-intro-heading { display: grid; grid-template-columns: .7fr 1.3fr; column-gap: clamp(36px, 6vw, 84px); align-items: start; }
+.cbt-intro-heading h2 { margin: 0; font: 36px/1.2 Georgia, "Songti SC", serif; }
+.cbt-intro-copy { margin: 0; max-width: 680px; color: var(--muted); font-size: 15px; line-height: 1.9; }
+.roleplay-brief { display: grid; grid-template-columns: 64px minmax(230px, .8fr) minmax(300px, 1.2fr); gap: 24px; align-items: center; margin-top: 54px; padding: 30px; background: var(--green); color: var(--white); }
+.roleplay-icon { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 50%; background: var(--yellow); color: var(--ink); font: 21px Georgia, "Songti SC", serif; }
+.roleplay-brief div > p { margin: 0 0 7px; color: var(--yellow); font-size: 10px; font-weight: 700; letter-spacing: .16em; }
+.roleplay-brief h2 { margin: 0; font: 22px/1.4 Georgia, "Songti SC", serif; }
+.roleplay-brief > p { margin: 0; padding-left: 26px; border-left: 1px solid rgba(255,255,255,.24); color: #dce8df; font-size: 13px; line-height: 1.8; }
+.cbt-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 24px 0 0; background: var(--line); }
+.cbt-steps article { min-height: 170px; padding: 24px; background: var(--paper); display: flex; flex-direction: column; }
+.cbt-steps span { color: var(--coral); font: 14px Georgia, serif; }
+.cbt-steps strong { margin-top: auto; font-size: 16px; }
+.cbt-steps small { margin-top: 9px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.cbt-disclaimer { margin: 22px 0 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
 .consent-card { margin-top: 34px; border: 1px solid #d7b75c; background: #fff8dd; padding: 25px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 20px; }
 .consent-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; background: var(--yellow); font: 24px Georgia, serif; }
 .consent-card h2 { margin: 0 0 7px; font-size: 16px; }
 .consent-card p { color: #766536; margin: 0; font-size: 13px; line-height: 1.7; }
 .check-row { display: flex; gap: 9px; align-items: center; font-weight: 500; margin: 12px 0 0; }
 .check-row input { width: auto; }
-.history-section { margin-top: 90px; }
+.history-section { margin-top: 90px; scroll-margin-top: 24px; }
+.history-section:focus { outline: none; }
 .section-heading, .admin-heading, .detail-heading, .chat-heading { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 24px; }
 .section-heading h2, .chat-heading h2 { margin: 0; font: 32px Georgia, "Songti SC", serif; }
 .section-heading > span { color: var(--muted); font-size: 12px; }
@@ -87,46 +104,71 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
 .history-status { color: var(--muted); font-size: 12px; }
 .row-arrow { font-size: 20px; }
 .empty-state { color: var(--muted); padding: 34px 0; line-height: 1.7; }
-.scenario-shell { max-width: 1180px; margin: 0 auto; padding: 68px 28px 100px; display: grid; grid-template-columns: .75fr 1.25fr; gap: 70px; }
-.scenario-intro { padding-top: 70px; }
-.scenario-intro h1 { font: 52px/1.18 Georgia, "Songti SC", serif; margin: 0; }
-.scenario-intro > p:not(.eyebrow) { color: var(--muted); line-height: 1.8; max-width: 380px; }
-.scenario-version { margin-top: 35px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 11px; color: var(--muted); }
-.scenario-card-large { background: var(--cream); border-top: 7px solid var(--green); padding: clamp(28px, 5vw, 55px); box-shadow: var(--shadow); }
-.scenario-title-row { display: flex; gap: 22px; align-items: center; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+.scenario-shell { max-width: 1280px; margin: 0 auto; padding: 56px 28px 90px; display: grid; grid-template-columns: minmax(330px, .82fr) minmax(0, 1.38fr); gap: 36px; align-items: start; }
+.scenario-intro { padding: 38px 40px; background: var(--paper); border-top: 7px solid var(--coral); box-shadow: var(--shadow); }
+.scenario-intro h1 { font: 43px/1.16 Georgia, "Songti SC", serif; margin: 0; max-width: 430px; }
+.scenario-intro > p:not(.eyebrow) { color: var(--muted); line-height: 1.8; margin: 18px 0 28px; }
+.scenario-version { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 11px; color: var(--muted); }
+.scenario-card-large { background: var(--cream); border-top: 7px solid var(--green); padding: 38px 42px 42px; box-shadow: var(--shadow); }
+.scenario-card-heading { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+.scenario-card-heading .eyebrow { margin-bottom: 8px; }
+.scenario-card-heading h2 { margin: 0; font: 31px Georgia, "Songti SC", serif; }
+.scenario-card-heading > p:last-child { margin: 9px 0 0; color: var(--muted); font-size: 12px; }
+.scenario-title-row { display: flex; gap: 18px; align-items: center; padding: 22px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .scenario-age { width: 82px; height: 82px; display: grid; place-items: center; border-radius: 50%; background: var(--yellow); font: 36px/1 Georgia, serif; position: relative; }
 .scenario-age small { font: 11px sans-serif; position: absolute; bottom: 14px; right: 12px; }
 .scenario-title-row p { margin: 0 0 5px; color: var(--muted); font-size: 11px; }
-.scenario-title-row h2 { margin: 0; font: 31px Georgia, "Songti SC", serif; }
-.scenario-facts { margin: 18px 0; }
-.scenario-facts > div { display: grid; grid-template-columns: 82px 1fr; gap: 18px; padding: 13px 0; }
-.scenario-facts dt { color: var(--coral); font-size: 11px; font-weight: 700; }
+.scenario-title-row h2 { margin: 0; font: 27px Georgia, "Songti SC", serif; }
+.scenario-facts { margin: 18px 0 26px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+.scenario-facts > div { padding: 18px 20px 20px; background: var(--paper); min-width: 0; }
+.scenario-facts dt { margin-bottom: 9px; color: var(--coral); font-size: 11px; font-weight: 700; }
 .scenario-facts dd { margin: 0; line-height: 1.65; }
-.opening-line { background: var(--sage); padding: 20px 23px; margin: 22px 0; }
+.opening-line { background: var(--sage); padding: 18px 20px; margin: 22px 0; }
 .opening-line span { color: var(--green); font-size: 10px; font-weight: 700; letter-spacing: .12em; }
-.opening-line p { margin: 8px 0 0; font: 20px/1.5 Georgia, "Songti SC", serif; }
-.role-rules { margin: 22px 0 30px; }
+.opening-line p { margin: 8px 0 0; font: 18px/1.5 Georgia, "Songti SC", serif; }
+.role-rules { margin: 22px 0 0; }
 .role-rules strong { font-size: 12px; }
 .role-rules ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.8; }
-.chat-shell { height: calc(100vh - 82px); display: grid; grid-template-columns: 330px 1fr; }
-.chat-sidebar { background: var(--green-dark); color: white; padding: 42px 32px; overflow-y: auto; }
-.live-badge { display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: 8px 12px; font-size: 11px; margin-bottom: 50px; }
-.live-badge i { width: 7px; height: 7px; background: #82d49f; border-radius: 50%; box-shadow: 0 0 0 4px rgba(130,212,159,.13); }
+.chat-shell { --session-panel-width: 360px; height: calc(100vh - 82px); display: grid; grid-template-columns: var(--session-panel-width) 8px minmax(0, 1fr); }
+.chat-sidebar { background: var(--green-dark); color: white; padding: 34px 28px 40px; overflow-y: auto; scrollbar-color: rgba(255,255,255,.25) transparent; }
+.chat-resizer { position: relative; z-index: 2; cursor: col-resize; background: #d7d8d1; touch-action: none; outline: none; }
+.chat-resizer::before { content: ""; position: absolute; inset: 0 3px; background: rgba(31,74,54,.28); transition: inset .15s, background .15s; }
+.chat-resizer:hover::before, .chat-resizer:focus-visible::before, .resizing-chat .chat-resizer::before { inset: 0 2px; background: var(--coral); }
+.resizing-chat { cursor: col-resize; user-select: none; }
 .chat-sidebar .eyebrow { color: var(--yellow); }
 .chat-sidebar h1 { font: 32px Georgia, serif; margin: 0 0 35px; }
-.session-meta { border-top: 1px solid rgba(255,255,255,.16); padding: 14px 0; }
-.session-meta span, .session-meta strong { display: block; }
-.session-meta span { color: #97aa9e; font-size: 10px; margin-bottom: 5px; }
-.session-meta strong { font-size: 13px; }
-.scenario-mini { margin-top: 32px; border: 1px solid rgba(255,255,255,.18); }
-.scenario-mini summary { cursor: pointer; list-style: none; padding: 14px; display: flex; justify-content: space-between; font-size: 12px; }
-.scenario-mini > div { padding: 4px 14px 16px; }
-.scenario-mini p { color: #b8c7bc; line-height: 1.7; font-size: 12px; }
-.mini-opening { border-left: 2px solid var(--yellow); padding-left: 10px; }
+.scenario-mini { margin-top: 0; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.025); }
+.scenario-mini summary { cursor: pointer; list-style: none; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; }
+.scenario-mini summary::-webkit-details-marker { display: none; }
+.scenario-mini summary i { color: #82978a; font-size: 9px; font-style: normal; font-weight: 400; }
+.scenario-mini-content { padding: 2px 12px 13px; }
+.scenario-mini-identity { display: flex; align-items: center; gap: 11px; padding: 9px 0 12px; border-bottom: 1px solid rgba(255,255,255,.16); }
+.scenario-mini-identity > span { width: 46px; height: 46px; flex: 0 0 46px; display: grid; place-items: center; position: relative; border-radius: 50%; background: var(--yellow); color: var(--ink); font: 21px Georgia, serif; }
+.scenario-mini-identity > span small { position: absolute; right: 7px; bottom: 8px; font: 8px sans-serif; }
+.scenario-mini-identity div strong, .scenario-mini-identity div small { display: block; }
+.scenario-mini-identity div strong { font: 16px Georgia, "Songti SC", serif; }
+.scenario-mini-identity div small { margin-top: 5px; color: #82978a; font-size: 9px; }
+.scenario-context-list { margin: 10px 0 0; columns: 2; column-gap: 8px; }
+.scenario-context-list > div { display: inline-block; width: 100%; margin: 0 0 8px; padding: 9px 10px; break-inside: avoid; background: rgba(255,255,255,.045); }
+.scenario-context-list dt { margin-bottom: 3px; color: var(--yellow); font-size: 8px; font-weight: 700; letter-spacing: .06em; }
+.scenario-context-list dd { margin: 0; color: #c5d0c8; font-size: 10px; line-height: 1.5; }
+.mini-opening { margin-top: 4px; padding: 11px 12px; border-left: 3px solid var(--yellow); background: rgba(255,255,255,.07); }
+.mini-opening span { color: var(--yellow); font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.mini-opening p { margin: 5px 0 0; color: white; font: 13px/1.5 Georgia, "Songti SC", serif; }
+.scenario-mini-rules { margin-top: 12px; }
+.scenario-mini-rules strong { font-size: 10px; }
+.scenario-mini-rules ul { margin: 6px 0 0; padding-left: 16px; color: #9eb0a4; font-size: 9px; line-height: 1.45; }
 .free-chat-note { margin-top: 30px; color: #b8c7bc; font-size: 12px; line-height: 1.7; }
 .privacy-note { margin-top: 18px; color: #82978a; font-size: 10px; line-height: 1.5; }
 .chat-main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; padding: 32px clamp(24px, 5vw, 70px) 26px; background: var(--cream); }
 .chat-heading { border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 0; }
+.chat-heading-meta { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chat-live-status { display: inline-flex; align-items: center; gap: 7px; color: var(--green); font-size: 10px; font-weight: 700; }
+.chat-live-status i { width: 7px; height: 7px; border-radius: 50%; background: #55a774; box-shadow: 0 0 0 4px rgba(85,167,116,.13); }
+.chat-meta-item { padding: 0 12px; border-left: 1px solid var(--line); }
+.chat-meta-item small, .chat-meta-item strong { display: block; white-space: nowrap; }
+.chat-meta-item small { margin-bottom: 4px; color: var(--muted); font-size: 8px; }
+.chat-meta-item strong { font-size: 11px; }
 .message-list { overflow-y: auto; padding: 30px 4px; }
 .chat-empty { height: 100%; min-height: 260px; display: grid; place-items: center; align-content: center; color: var(--muted); text-align: center; }
 .chat-empty span { font: 64px Georgia, serif; color: #d7d8d1; }
@@ -188,23 +230,39 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
   .login-shell, .hero-panel, .scenario-shell, .detail-grid { grid-template-columns: 1fr; }
   .login-copy { padding: 65px 30px; }
   .hero-panel { gap: 36px; }
+  .cbt-intro-heading { grid-template-columns: 1fr; }
+  .cbt-intro-copy { margin-top: 18px; }
+  .roleplay-brief { grid-template-columns: 54px 1fr; }
+  .roleplay-brief > p { grid-column: 1 / -1; padding: 20px 0 0; border-left: 0; border-top: 1px solid rgba(255,255,255,.24); }
   .scenario-shell { gap: 20px; }
-  .scenario-intro { padding-top: 0; }
+  .scenario-intro { padding: 30px; }
   .chat-shell { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 82px); }
+  .chat-resizer { display: none; }
   .chat-sidebar { padding: 25px; }
-  .chat-sidebar .live-badge, .chat-sidebar .session-meta { display: none; }
   .chat-sidebar h1 { margin-bottom: 15px; }
-  .scenario-mini { margin-top: 15px; }
   .chat-main { min-height: 70vh; }
   .admin-scenario { grid-template-columns: 1fr; gap: 8px; }
 }
 @media (max-width: 620px) {
   .topbar { height: 68px; padding: 0 18px; }
   .brand small { display: none; }
+  .header-actions { gap: 5px; }
+  .participant-pill { display: none; }
+  .header-button { padding: 7px 9px; }
   .login-shell { min-height: calc(100vh - 68px); }
   .login-copy h1, .hero-panel h1, .scenario-intro h1 { font-size: 39px; }
+  .chat-heading { align-items: flex-start; flex-direction: column; gap: 14px; }
+  .chat-heading-meta { justify-content: flex-start; }
+  .chat-meta-item { padding: 0 10px 0 0; border-left: 0; border-right: 1px solid var(--line); }
+  .scenario-facts { grid-template-columns: 1fr; }
   .mode-grid { grid-template-columns: 1fr; }
   .mode-card { min-height: 240px; }
+  .cbt-intro { padding: 28px 20px; }
+  .roleplay-brief { grid-template-columns: 46px 1fr; gap: 16px; margin-top: 36px; padding: 22px 18px; }
+  .roleplay-icon { width: 44px; height: 44px; font-size: 18px; }
+  .roleplay-brief h2 { font-size: 19px; }
+  .cbt-steps { grid-template-columns: 1fr; }
+  .cbt-steps article { min-height: 145px; }
   .consent-card { grid-template-columns: 1fr; }
   .history-row { grid-template-columns: 55px 1fr 25px; }
   .history-status { display: none; }
