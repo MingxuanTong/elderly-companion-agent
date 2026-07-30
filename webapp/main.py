@@ -4,10 +4,8 @@ import csv
 import io
 import json
 import logging
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Generator, Optional
-from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -17,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from webapp.config import settings
+from webapp.courses import COURSE_CATALOG, LESSON_1_ID
 from webapp.database import SessionLocal, init_database
 from webapp.models import Conversation, Participant
 from webapp.rate_limit import enforce_rate_limit
@@ -36,6 +35,7 @@ from webapp.services import (
     process_turn,
     record_consent,
 )
+from webapp.timezone import format_utc8, isoformat_utc8
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -49,6 +49,8 @@ CSV_EXPORT_FIELDS = [
     "agent_prompt_hash",
     "turn_agent_version",
     "turn_agent_prompt_hash",
+    "lesson_id",
+    "lesson_version",
     "scenario_id",
     "scenario_version",
     "conversation_status",
@@ -61,18 +63,9 @@ CSV_EXPORT_FIELDS = [
 ]
 
 BASE_DIR = Path(__file__).resolve().parent
-app = FastAPI(title="老年人角色扮演对话测试", docs_url=None if settings.is_production else "/docs")
+app = FastAPI(title="陪伴对话与 CBT 数字课程", docs_url=None if settings.is_production else "/docs")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
-
-
-def format_utc8(value: datetime | str | None) -> str:
-    if value is None:
-        return ""
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M")
 
 
 templates.env.filters["utc8"] = format_utc8
@@ -187,6 +180,41 @@ def participant_home(request: Request, participant: Participant = Depends(curren
     )
 
 
+@app.get("/courses", response_class=HTMLResponse)
+def course_catalog_page(
+    request: Request,
+    participant: Participant = Depends(current_participant),
+    db: Session = Depends(get_db),
+):
+    consented = has_current_consent(db, participant.id)
+    conversations = db.scalars(
+        select(Conversation)
+        .where(
+            Conversation.participant_id == participant.id,
+            Conversation.mode == "cbt",
+            Conversation.lesson_id.is_not(None),
+        )
+        .order_by(Conversation.started_at.desc())
+    ).all()
+    active_by_lesson = {}
+    latest_by_lesson = {}
+    for conversation in conversations:
+        latest_by_lesson.setdefault(conversation.lesson_id, conversation)
+        if conversation.status == "active":
+            active_by_lesson.setdefault(conversation.lesson_id, conversation)
+    return templates.TemplateResponse(
+        request=request,
+        name="courses.html",
+        context={
+            "participant": participant,
+            "consented": consented,
+            "courses": COURSE_CATALOG,
+            "active_by_lesson": active_by_lesson,
+            "latest_by_lesson": latest_by_lesson,
+        },
+    )
+
+
 @app.get("/conversations/{conversation_id}", response_class=HTMLResponse)
 def conversation_page(
     conversation_id: str,
@@ -197,6 +225,12 @@ def conversation_page(
     conversation = get_owned_conversation(db, conversation_id, participant.id)
     if not conversation:
         raise HTTPException(404)
+    if conversation.lesson_id:
+        return templates.TemplateResponse(
+            request=request,
+            name="course_lesson.html",
+            context={"conversation": conversation_payload(conversation)},
+        )
     if conversation.mode == "cbt" and conversation.scenario_confirmed_at is None:
         return templates.TemplateResponse(
             request=request,
@@ -248,7 +282,7 @@ def consent(payload: ConsentInput, participant: Participant = Depends(current_pa
     if not payload.agreed:
         raise HTTPException(400, "必须确认测试数据记录告知后才能开始。")
     record = record_consent(db, participant.id)
-    return {"ok": True, "version": record.version, "agreed_at": record.agreed_at.isoformat()}
+    return {"ok": True, "version": record.version, "agreed_at": isoformat_utc8(record.agreed_at)}
 
 
 @app.post("/api/conversations", dependencies=[Depends(require_csrf)])
@@ -259,7 +293,11 @@ def conversation_create(
 ):
     if not has_current_consent(db, participant.id):
         raise HTTPException(403, "请先确认测试数据记录告知。")
-    conversation = create_conversation(db, participant.id, payload.mode)
+    lesson_id = payload.lesson_id or (LESSON_1_ID if payload.mode == "cbt" else None)
+    try:
+        conversation = create_conversation(db, participant.id, payload.mode, lesson_id=lesson_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     logger.info("conversation_created participant=%s conversation=%s mode=%s", participant.id, conversation.id, payload.mode)
     return conversation_payload(conversation)
 
@@ -283,7 +321,7 @@ def scenario_get(
     db: Session = Depends(get_db),
 ):
     conversation = get_owned_conversation(db, conversation_id, participant.id)
-    if not conversation or conversation.mode != "cbt":
+    if not conversation or conversation.mode != "cbt" or conversation.lesson_id:
         raise HTTPException(404)
     return {
         "scenario_id": conversation.scenario_id,
@@ -441,6 +479,8 @@ def _write_conversation_csv_rows(writer: csv.DictWriter, conversation: Conversat
                 "agent_prompt_hash": payload["agent_prompt_hash"],
                 "turn_agent_version": turn_event.get("agent_version", ""),
                 "turn_agent_prompt_hash": turn_event.get("agent_prompt_hash", ""),
+                "lesson_id": payload["lesson_id"] or "",
+                "lesson_version": payload["lesson_version"] or "",
                 "scenario_id": payload["scenario_id"] or "",
                 "scenario_version": payload["scenario_version"] or "",
                 "conversation_status": payload["status"],
@@ -459,7 +499,7 @@ def _safe_filename_fragment(value: str) -> str:
 
 
 def _history_dialogue_export_key(conversation: Conversation) -> str:
-    topic = conversation.scenario_id or conversation.mode
+    topic = conversation.lesson_id or conversation.scenario_id or conversation.mode
     return f"history_dialogue_{topic}"
 
 

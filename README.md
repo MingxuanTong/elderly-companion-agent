@@ -1,34 +1,39 @@
-# 老人陪伴 Agent：Daily Chat 与 LLM CBT 对比 Demo
+# 陪伴对话与 CBT 数字课程平台
 
-这是一个面向课堂角色扮演研究的老人陪伴 Agent 实验原型，主要用于测试面向老年人场景的 CBT 对话平台。参与者根据系统提供的角色信息，模拟老年人的身份和说话方式，与 Agent 进行多轮对话，帮助研究团队观察和评估平台的对话表现。项目同时比较两种回复方式：
+这是一个用于课堂研究的 FastAPI 实验平台。学生可以使用 Daily Chat 进行老人角色扮演，也可以以学习者身份进入 8 课 CBT 数字课程。研究人员可在管理员后台查看加密保存的消息、课程进度、运行审计和导出数据。
 
 ```text
-Daily Chat Agent：用日常陪聊 Prompt 直接生成回复
-LLM CBT Agent：用完整 CBT Prompt 直接生成回复
+Daily Chat：用日常陪聊 Prompt 生成回复
+CBT 数字课程：按结构化课程状态机学习，不调用 LLM
 ```
 
-项目不提供正式心理治疗、医疗诊断或紧急救援服务。
+原 `LLMCBTAgent` 与命令行 A/B 实验仍保留，供历史实验和兼容测试使用。项目不提供正式心理治疗、医疗诊断或紧急救援服务。
 
 ## 网页实验平台
 
-FastAPI 网页允许学生使用独立匿名邀请码登录，选择 Daily Chat 或 CBT。CBT 会话开始前会随机展示一张老年人语境卡；语境卡只展示给扮演者，绝不会发送给 Agent。
+FastAPI 网页允许学生使用独立匿名邀请码登录，选择 Daily Chat 或 CBT 数字课程。CBT 入口会展示 8 课目录：
 
-当前九张 CBT 语境卡覆盖独居孤独、子女关系和健康担忧三个主题，每个主题各有三种角色设定。语境卡使用 CCD 启发的微型角色结构，包含生活背景、触发事件、当时想法、深层担忧、心里规则、情绪、应对方式和可用线索。页面使用自然语言而非 CBT 技术术语展示这些内容；学生仍需每轮只透露一到两个信息，让 Agent 仅依据实际对话逐步探索。
+- 第 1 课“认知行为三角”已开放。
+- 第 2—8 课已建立稳定的课次 ID、名称和占位状态，内容接入后即可逐课开放。
+- 第 5 课预留“行为激活 / 行为暴露”二选一；第 7 课预留“睡眠 / 放松训练”二选一。
 
-在角色语境页点击“退出本次实验”会永久删除刚创建的会话，不会在实验首页或研究数据中保留空会话。
+第 1 课依据 `CBT数字干预课精卫合作版-第一节23-10-18.xmind` 整理为一条可恢复流程：课程导入与心境检查 → 个人案例的情境、想法、情绪、行为 → 个人认知行为模型 → 四要素概念练习 → 学习目标和课后练习。课程回答、测验结果与当前步骤均加密保存，中途返回后可以继续。
 
-网页会加密保存完整消息、语境快照、运行标记、模型元数据、耗时、错误和安全事件，并提供管理员查看及 JSON/CSV 导出。管理员的单会话 JSON 下载直接返回与 Agent `dialogue_history` 一致的完整对话数组；单会话 CSV 包含会话与消息字段。网页中的模式值仍为 `cbt`，但实际调用的是 `LLMCBTAgent`。
+网页会加密保存完整消息、课程状态、旧语境快照、运行标记、模型元数据、耗时、错误和安全事件，并提供管理员查看及 JSON/CSV 导出。课程的模式值仍为 `cbt`，但实现标记为 `structured_cbt_course`，不会调用 Azure OpenAI。旧版语境卡与 `LLMCBTAgent` 仅用于历史会话兼容，语境卡文本仍绝不会发送给 Agent。
 
-每个会话还会在创建时冻结 `agent_version` 和 Agent System Prompt 的 SHA-256 指纹。CBT 与 Daily Chat 分别使用 `CBT_AGENT_VERSION` 和 `DAILY_CHAT_AGENT_VERSION`，两套版本互不影响；修改对应 Prompt 或实现逻辑时，应递增对应环境变量（例如将 `cbt-v1` 改为 `cbt-v2`）。后台可以按模式和版本筛选，详情、完整 JSON 和单会话 CSV 会展示版本与 Prompt 指纹。每一轮审计事件另存实际运行时版本，因此跨部署恢复的会话仍可识别各轮差异。原有“对话 JSON”继续保持纯 `dialogue_history` 数组，供 Agent 接口直接复用。
+数据库内部使用带时区的绝对时间进行持久化、排序和超时判断；学生端、管理员端、API、完整 JSON/CSV 导出及备份文件名中的时间统一使用东八区（`Asia/Shanghai`），ISO 时间包含 `+08:00` 偏移。
 
-管理员选择一个模式及该模式的 Agent 版本后，可以批量导出该组合下全部已结束会话。完整 JSON 格式保持不变，包含每个会话的消息、语境和逐轮审计数据；精简对话 JSON 中每个会话只包含带主题的对话字段，例如 `history_dialogue_loneliness`、`history_dialogue_children_relationship` 或 `history_dialogue_health_anxiety`，Daily Chat 使用 `history_dialogue_daily_chat`。查询在服务端执行，不受后台列表 200 条显示上限影响，没有消息的会话对应值为 `[]`。
+每个会话创建时会冻结实现版本和定义 SHA-256 指纹。结构化课程、旧 LLM CBT 与 Daily Chat 分别使用 `CBT_COURSE_VERSION`、`CBT_AGENT_VERSION` 和 `DAILY_CHAT_AGENT_VERSION`。修改相应流程、Prompt 或实现逻辑时，应递增对应环境变量。后台可以按模式和版本筛选，详情、完整 JSON 和 CSV 会展示版本与定义指纹。
+
+管理员选择一个模式及实现版本后，可以批量导出该组合下全部已结束记录。结构化课程的精简键使用课次，例如 `history_dialogue_lesson-1`；旧 CBT 使用语境主题，Daily Chat 使用 `history_dialogue_daily_chat`。
 
 JSON 导出格式：
 
 ```json
 [
-  {"role": "elderly", "content": "孩子这周没来看我。"},
-  {"role": "agent", "content": "听起来您心里有些失落。"}
+  {"role": "agent", "content": "你好，欢迎来到 CBT 数字练习课程……"},
+  {"role": "learner", "content": "已看完，继续"},
+  {"role": "agent", "content": "开始之前，先大致看看你上周过得怎么样……"}
 ]
 ```
 
@@ -40,7 +45,7 @@ python3 -m venv .venv
 cp .env.example .env
 ```
 
-将 `.env` 中的 `APP_ENV` 改为 `development`、`COOKIE_SECURE` 改为 `false`，配置 Azure OpenAI 后执行：
+将 `.env` 中的 `APP_ENV` 改为 `development`、`COOKIE_SECURE` 改为 `false`。如需使用 Daily Chat 或命令行 Agent，再配置 Azure OpenAI；结构化 CBT 课程本身不调用模型。数据库升级后执行：
 
 ```bash
 .venv/bin/alembic upgrade head
@@ -54,7 +59,7 @@ cp .env.example .env
 - [Vercel + Supabase 部署手册](docs/VERCEL_SUPABASE_DEPLOYMENT.md)
 - [阿里云 ECS 部署手册](docs/ECS_DEPLOYMENT.md)
 
-## 1. 当前实验闭环
+## 1. 保留的命令行实验闭环
 
 ```text
 Elderly Simulator
@@ -66,7 +71,7 @@ Elderly Simulator
 
 命令行入口是 `run_experiment.py`，输出完整对话和 Evaluator 的 JSON 评分。
 
-## 2. 两个 Agent 的区别
+## 2. 命令行 Agent
 
 ### Daily Chat Agent
 
@@ -99,6 +104,22 @@ Prompt 要求模型在多轮对话中按顺序完成一个小循环：接住具�
 这是 Prompt-only 实现：不再包含 Python `CBTState`、formulation、阶段图、StageManager、SkillSelector 或跨轮 Agent 状态。管理员后台也不会显示结构化 CBT 阶段 Trace，只记录 `llm_prompt_only` 实现标记、模型元数据和安全事件。
 
 高风险关键词仍会在调用模型前被服务端拦截，优先提示联系身边可信任的人或当地急救人员。
+
+### 网页结构化 CBT 课程
+
+目录：`webapp/courses.py`
+
+网页课程使用服务器端状态机推进，不将个人答案发送给模型：
+
+```text
+学习者回答
+    -> 加密保存消息与 pending 审计
+    -> 课程步骤校验 / 量表解析 / 概念练习评分
+    -> 加密保存新课程状态
+    -> 课程引导回复与审计 Trace
+```
+
+新会话保存 `lesson_id`、`lesson_version` 和 `agent_state_encrypted`。高风险关键词会先被安全层拦截，且不会推进当前课程步骤。
 
 ## 3. Azure 配置
 
@@ -175,7 +196,7 @@ reply = agent.reply(dialogue_history)
 ]
 ```
 
-`LLMCBTAgent` 本身无可变对话状态；只要传入历史即可恢复上下文。网页数据库保存完整历史，但 Agent 只取最近 8 条发送给模型。
+`LLMCBTAgent` 本身无可变对话状态；只要传入历史即可恢复上下文。它用于命令行和旧版网页会话兼容，最多取最近 8 条发送给模型。新建的网页 CBT 课程不使用这个接口。
 
 ## 6. 主要文件
 
@@ -185,6 +206,9 @@ reply = agent.reply(dialogue_history)
 | `daily_agent/daily_chat_agent.py` | 日常陪聊 baseline。 |
 | `llm_cbt/llm_cbt_agent.py` | Prompt-only LLM CBT Agent、上下文转换和安全拦截。 |
 | `llm_cbt/prompt.py` | LLM CBT System Prompt。 |
+| `webapp/courses.py` | 8 课目录、第 1 课结构化流程、测验评分与进度载荷。 |
+| `webapp/templates/courses.html` | 8 课可点击课程目录。 |
+| `webapp/templates/course_lesson.html` | 第 1 课学习与进度页面。 |
 | `elderly_simulator.py` | 用 Azure 扮演老人。 |
 | `llm_evaluator.py` | 用 Azure 对完整对话评分。 |
 | `azure_chat_client.py` | Azure OpenAI Chat Completions 客户端。 |
@@ -196,11 +220,13 @@ reply = agent.reply(dialogue_history)
 .venv/bin/python -m unittest discover tests -v
 ```
 
-测试覆盖 LLM CBT 单次模型调用、Prompt 约束、8 条上下文窗口、安全拦截、网页语境隔离、无 Agent 状态、模型元数据、幂等、失败审计、页面路由、导出与删除。
+测试覆盖 LLM CBT 兼容接口、Daily Chat、8 课目录、第 1 课完整 XMind 流程、加密课程状态、安全拦截、旧语境隔离、幂等、失败审计、页面路由、导出与删除。
 
 ## 8. 当前限制
 
 - 没有 Mode Router，模式由学生或命令行参数明确选择。
-- LLM CBT 的推进完全依赖 Prompt 和最近 8 条对话，不提供确定性的 Python 阶段门禁。
+- 当前只接入第 1 课；第 2—8 课已有目录和稳定 ID，但尚无课程内容与流程。
+- 第 1 课的概念练习使用确定性关键词容错评分；后续如引入模型评分，必须继续先保存消息、加密 Trace 并保留可复现规则。
+- 旧 LLM CBT 的推进仍完全依赖 Prompt 和最近 8 条对话，仅用于兼容。
 - 没有长期跨 session Memory、ASR 或 TTS。
 - Simulator 也是 LLM，严格可复现的 A/B 实验仍应使用固定老人脚本或固定输入。

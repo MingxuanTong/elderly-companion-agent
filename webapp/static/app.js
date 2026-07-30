@@ -105,6 +105,72 @@ document.addEventListener("DOMContentLoaded", () => {
         setBusy(button, false);
       }
     }));
+    document.querySelector("[data-course-catalog]")?.addEventListener("click", () => {
+      window.location.href = "/courses";
+    });
+  }
+
+  if (page === "courses") {
+    document.querySelectorAll("[data-start-lesson]").forEach((button) => button.addEventListener("click", async () => {
+      setBusy(button, true, "正在准备课程……");
+      try {
+        const result = await api("/api/conversations", {
+          method: "POST",
+          body: JSON.stringify({ mode: "cbt", lesson_id: button.dataset.startLesson }),
+        });
+        window.location.href = `/conversations/${result.id}`;
+      } catch (err) {
+        showToast(err.message);
+        setBusy(button, false);
+      }
+    }));
+  }
+
+  if (page === "course-lesson") {
+    const shell = document.querySelector(".lesson-shell");
+    const form = document.getElementById("course-answer-form");
+    const input = document.getElementById("course-answer-input");
+
+    document.getElementById("delete-conversation")?.addEventListener("click", async (event) => {
+      if (!window.confirm("确定永久删除这次课程记录和全部学习进度吗？")) return;
+      const button = event.currentTarget;
+      setBusy(button, true, "正在删除……");
+      try {
+        await api(`/api/conversations/${shell.dataset.conversationId}`, { method: "DELETE" });
+        window.location.href = "/courses";
+      } catch (err) {
+        showToast(err.message);
+        setBusy(button, false);
+      }
+    });
+
+    const submitCourseAnswer = async (content, button) => {
+      if (!content?.trim()) return;
+      setBusy(button, true, "正在保存……");
+      try {
+        await api(`/api/conversations/${shell.dataset.conversationId}/messages`, {
+          method: "POST",
+          body: JSON.stringify({ content: content.trim(), idempotency_key: crypto.randomUUID() }),
+        });
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message);
+        setBusy(button, false);
+      }
+    };
+
+    document.querySelectorAll("[data-course-value]").forEach((button) => {
+      button.addEventListener("click", () => submitCourseAnswer(button.dataset.courseValue, button));
+    });
+
+    if (input) {
+      const count = document.getElementById("char-count");
+      input.addEventListener("input", () => { count.textContent = `${input.value.length} / 2000`; });
+    }
+    form?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitCourseAnswer(input.value, form.querySelector('button[type="submit"]'));
+    });
   }
 
   if (page === "scenario") {

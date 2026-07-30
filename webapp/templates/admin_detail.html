@@ -8,7 +8,10 @@
     <div><p class="eyebrow">SESSION {{ conversation.id[:8] }}</p><h1>{{ conversation.participant_label }} · {{ "CBT" if conversation.mode == "cbt" else "Daily Chat" }}</h1></div>
     <div class="export-actions"><a href="/admin/exports/{{ conversation.id }}.json">导出对话 JSON</a><a href="/admin/exports/{{ conversation.id }}/full.json">导出完整 JSON</a><a href="/admin/exports/{{ conversation.id }}.csv">导出 CSV</a><button id="admin-delete" data-conversation-id="{{ conversation.id }}">删除会话</button></div>
   </div>
-  <section class="admin-scenario"><span>Agent 版本 {{ conversation.agent_version }}</span><p>Prompt SHA-256：{{ conversation.agent_prompt_hash or "历史数据无指纹" }}</p></section>
+  <section class="admin-scenario"><span>实现版本 {{ conversation.agent_version }}</span><p>Prompt / 流程定义 SHA-256：{{ conversation.agent_prompt_hash or "历史数据无指纹" }}</p></section>
+  {% if conversation.lesson_id %}
+  <section class="admin-scenario"><span>{{ conversation.course.lesson.title }}</span><p>结构化课程流程 · 当前阶段：{{ conversation.course.phase }} · 进度 {{ conversation.course.progress_percent }}%</p><small>版本 {{ conversation.lesson_version }}</small></section>
+  {% endif %}
   {% if conversation.scenario %}
   <section class="admin-scenario"><span>{{ conversation.scenario.title }}</span><p>{{ conversation.scenario.background }} {{ conversation.scenario.recent_event }}</p><small>版本 {{ conversation.scenario_version }}</small></section>
   {% endif %}
@@ -16,7 +19,7 @@
     <section class="transcript-panel">
       <h2>完整对话</h2>
       {% for message in conversation.messages %}
-      <div class="transcript-line {{ message.role }}"><span>#{{ message.sequence }} · {{ "老人" if message.role == "elderly" else "Agent" }}</span><p>{{ message.content }}</p></div>
+      <div class="transcript-line {{ message.role }}"><span>#{{ message.sequence }} · {{ "学习者" if message.role == "learner" else ("老人" if message.role == "elderly" else "课程 / Agent") }}</span><p>{{ message.content }}</p></div>
       {% else %}<p class="empty-state">本次会话还没有消息。</p>{% endfor %}
     </section>
     <section class="trace-panel">
@@ -24,7 +27,7 @@
       {% for event in conversation.turn_events %}
       <details class="trace-event" {% if loop.first %}open{% endif %}>
         <summary><span class="table-tag {{ event.status }}">{{ event.status }}</span><strong>{{ event.latency_ms or 0 }} ms</strong></summary>
-        <dl><dt>Agent 版本</dt><dd>{{ event.agent_version or "历史数据无版本" }}</dd><dt>Prompt SHA-256</dt><dd>{{ event.agent_prompt_hash or "—" }}</dd><dt>模型</dt><dd>{{ event.model or "未调用" }}</dd><dt>部署</dt><dd>{{ event.deployment or "—" }}</dd><dt>API 版本</dt><dd>{{ event.api_version or "—" }}</dd><dt>安全事件</dt><dd>{{ event.safety_event or "—" }}</dd><dt>错误</dt><dd>{{ event.error or "—" }}</dd></dl>
+        <dl><dt>实现版本</dt><dd>{{ event.agent_version or "历史数据无版本" }}</dd><dt>定义 SHA-256</dt><dd>{{ event.agent_prompt_hash or "—" }}</dd><dt>模型</dt><dd>{{ event.model or "未调用" }}</dd><dt>部署</dt><dd>{{ event.deployment or "—" }}</dd><dt>API 版本</dt><dd>{{ event.api_version or "—" }}</dd><dt>安全事件</dt><dd>{{ event.safety_event or "—" }}</dd><dt>错误</dt><dd>{{ event.error or "—" }}</dd></dl>
         {% if event.trace %}<pre>{{ event.trace|tojson(indent=2) }}</pre>{% endif %}
       </details>
       {% else %}<p class="empty-state">暂无运行事件。</p>{% endfor %}

@@ -12,9 +12,9 @@
 <section class="dashboard-shell">
   <div class="hero-panel">
     <div>
-      <p class="eyebrow">NEW CONVERSATION</p>
-      <h1>今天想测试哪一种<br>对话方式？</h1>
-      <p class="hero-note">选择模式后将创建一段独立会话。CBT 模式会先随机分配一张角色语境卡。</p>
+      <p class="eyebrow">CHOOSE A PATH</p>
+      <h1>今天想陪聊，<br>还是学习一课？</h1>
+      <p class="hero-note">Daily Chat 保留课堂角色扮演；CBT 已改为可保存进度的 8 课数字学习课程。</p>
     </div>
     <div class="mode-grid {% if not consented %}is-locked{% endif %}" id="mode-grid">
       <button class="mode-card daily" data-mode="daily_chat" {% if not consented %}disabled{% endif %}>
@@ -24,37 +24,37 @@
         <small>自然、轻松的日常陪聊</small>
         <span class="mode-arrow">开始对话 →</span>
       </button>
-      <button class="mode-card cbt" data-mode="cbt" {% if not consented %}disabled{% endif %}>
+      <button class="mode-card cbt" data-course-catalog {% if not consented %}disabled{% endif %}>
         <span class="mode-index">B</span>
-        <span class="mode-icon">思</span>
-        <strong>CBT Agent</strong>
-        <small>根据对话状态逐步推进</small>
-        <span class="mode-arrow">抽取语境 →</span>
+        <span class="mode-icon">课</span>
+        <strong>CBT 数字课程</strong>
+        <small>8 课路径 · 学习进度自动保存</small>
+        <span class="mode-arrow">选择课程 →</span>
       </button>
     </div>
   </div>
 
   <section class="roleplay-brief" aria-labelledby="roleplay-title">
-    <span class="roleplay-icon" aria-hidden="true">扮</span>
+    <span class="roleplay-icon" aria-hidden="true">双</span>
     <div>
-      <p>ROLEPLAY TASK</p>
-      <h2 id="roleplay-title">根据角色信息，模拟老人进行对话</h2>
+      <p>TWO LEARNING PATHS</p>
+      <h2 id="roleplay-title">角色扮演陪聊 + 结构化 CBT 学习</h2>
     </div>
-    <p>本项目主要用于测试面向老年人场景的 CBT 对话平台。你将根据系统提供的信息，模拟老年人的身份和说话方式，与 Agent 展开多轮对话，帮助研究团队观察和评估平台的对话表现。</p>
+    <p>Daily Chat 用于模拟老人进行自然陪聊；CBT 课程由学习者本人完成，每课包含知识材料、个人练习与进度记录。两条路径的数据彼此独立。</p>
   </section>
 
   <section class="cbt-intro" aria-labelledby="cbt-intro-title">
     <div class="cbt-intro-heading">
       <div>
         <p class="eyebrow">ABOUT CBT</p>
-        <h2 id="cbt-intro-title">什么是 CBT？</h2>
+      <h2 id="cbt-intro-title">课程怎样学习？</h2>
       </div>
       <p class="cbt-intro-copy">认知行为疗法（Cognitive Behavioral Therapy，CBT）关注具体情境中想法、情绪与行为之间的相互影响，帮助人们更清楚地理解困扰，并寻找更平衡、可行的应对方式。</p>
     </div>
     <div class="cbt-steps">
-      <article><span>01</span><strong>从具体经历开始</strong><small>说清发生了什么，以及当时最先冒出的想法和感受。</small></article>
-      <article><span>02</span><strong>一起理解与核对</strong><small>结合已经说出的事实，看看是否还有例外或不同的理解角度。</small></article>
-      <article><span>03</span><strong>找到一个小行动</strong><small>形成更平衡的看法，再商量一件当天可以尝试的小事。</small></article>
+      <article><span>01</span><strong>选择一节课</strong><small>从课程目录进入已开放课次，未完成的课程可以继续学习。</small></article>
+      <article><span>02</span><strong>边学边练</strong><small>阅读简短材料，并用自己的具体经历完成互动练习。</small></article>
+      <article><span>03</span><strong>保存学习进度</strong><small>回答、测验结果与课程进度会加密保存，供研究回顾。</small></article>
     </div>
     <p class="cbt-disclaimer">本项目仅用于课堂角色扮演研究和系统测试，不提供正式心理治疗、医疗诊断或紧急救援服务。</p>
   </section>
@@ -64,7 +64,7 @@
     <span class="consent-icon">!</span>
     <div>
       <h2>开始前，请确认实验数据记录告知</h2>
-      <p>本次对话的输入、Agent 回复、运行状态、耗时和 CBT 分析轨迹将被保存，用于课程研究与系统测试。请不要输入真实姓名、电话或病历信息。</p>
+      <p>本次对话或课程中的输入、系统回复、学习进度、运行状态和耗时将被保存，用于课程研究与系统测试。请不要输入真实姓名、电话或病历信息。</p>
       <label class="check-row"><input id="consent-check" type="checkbox"> <span>我已阅读并同意记录本次测试数据</span></label>
     </div>
     <button id="consent-button" class="secondary-button" disabled>确认并开启实验</button>
@@ -80,8 +80,8 @@
     <div class="history-list">
       {% for item in conversations %}
       <a class="history-row" href="/conversations/{{ item.id }}">
-        <span class="history-type {{ item.mode }}">{{ "CBT" if item.mode == "cbt" else "日常" }}</span>
-        <span class="history-main"><strong>{{ item.scenario_id or "自由对话" }}</strong><small>{{ item.started_at.strftime("%Y-%m-%d %H:%M") }}</small></span>
+        <span class="history-type {{ item.mode }}">{{ "课程" if item.lesson_id else ("CBT" if item.mode == "cbt" else "日常") }}</span>
+        <span class="history-main"><strong>{% if item.lesson_id %}第 {{ item.lesson_id.split('-')[1] }} 课{% else %}{{ item.scenario_id or "自由对话" }}{% endif %}</strong><small>{{ item.started_at|utc8 }}</small></span>
         <span class="history-status">{{ item.status }}</span>
         <span class="row-arrow">↗</span>
       </a>

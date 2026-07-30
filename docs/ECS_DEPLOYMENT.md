@@ -23,7 +23,8 @@ cp .env.example .env
 - `APP_SECRET`：长随机字符串。
 - `DATA_ENCRYPTION_KEY`：32 字节 URL-safe Base64 密钥。
 - `INVITE_CODES`：`匿名编号:邀请码` 列表。
-- `CBT_AGENT_VERSION`：CBT 实验版本；每次修改 CBT Prompt 或实现逻辑时递增。
+- `CBT_COURSE_VERSION`：网页结构化 CBT 课程版本；每次修改课程流程或评分逻辑时递增。
+- `CBT_AGENT_VERSION`：旧 LLM CBT 兼容版本；每次修改其 Prompt 或实现逻辑时递增。
 - `DAILY_CHAT_AGENT_VERSION`：Daily Chat 实验版本；修改对应 Prompt 或逻辑时递增。
 - `ADMIN_PASSWORD`：管理员强密码。
 - `POSTGRES_PASSWORD` 和 `DATABASE_URL` 中的密码，两处保持一致。

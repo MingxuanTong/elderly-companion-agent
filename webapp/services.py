@@ -15,9 +15,18 @@ from llm_cbt import LLMCBTAgent
 from llm_cbt.llm_cbt_agent import SAFETY_KEYWORDS
 from webapp.agent_versions import agent_version_for_mode
 from webapp.config import settings
+from webapp.courses import (
+    INITIAL_MESSAGE,
+    LESSON_1_VERSION,
+    course_payload,
+    new_course_state,
+    process_course_answer,
+    require_available_course,
+)
 from webapp.models import AdminAuditLog, Consent, Conversation, Message, Participant, TurnEvent, utcnow
 from webapp.scenarios import random_scenario
 from webapp.security import decrypt_json, decrypt_text, encrypt_json, encrypt_text, hash_secret, verify_secret
+from webapp.timezone import isoformat_utc8
 
 
 SAFETY_REPLY = (
@@ -75,19 +84,44 @@ def record_consent(db: Session, participant_id: str) -> Consent:
     return consent
 
 
-def create_conversation(db: Session, participant_id: str, mode: str) -> Conversation:
-    scenario: Dict[str, Any] = random_scenario() if mode == "cbt" else {}
-    agent_version = agent_version_for_mode(mode)
+def create_conversation(
+    db: Session,
+    participant_id: str,
+    mode: str,
+    *,
+    lesson_id: str | None = None,
+) -> Conversation:
+    if lesson_id and mode != "cbt":
+        raise ValueError("只有 CBT 课程会话可以指定课次。")
+    course_state: Dict[str, Any] = {}
+    if lesson_id:
+        require_available_course(lesson_id)
+        course_state = new_course_state(lesson_id)
+    scenario: Dict[str, Any] = random_scenario() if mode == "cbt" and not lesson_id else {}
+    agent_version = agent_version_for_mode(mode, lesson_id)
     conversation = Conversation(
         participant_id=participant_id,
         mode=mode,
         agent_version=agent_version.label,
         agent_prompt_hash=agent_version.prompt_sha256,
+        lesson_id=lesson_id,
+        lesson_version=LESSON_1_VERSION if lesson_id else None,
         scenario_id=str(scenario.get("id")) if scenario else None,
         scenario_version=str(scenario.get("version")) if scenario else None,
         scenario_snapshot_encrypted=encrypt_json(scenario) if scenario else None,
+        agent_state_encrypted=encrypt_json(course_state) if course_state else None,
     )
     db.add(conversation)
+    db.flush()
+    if course_state:
+        db.add(
+            Message(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="agent",
+                content_encrypted=encrypt_text(INITIAL_MESSAGE),
+            )
+        )
     db.commit()
     db.refresh(conversation)
     return conversation
@@ -109,7 +143,7 @@ def conversation_payload(conversation: Conversation, *, include_scenario: bool =
             "sequence": message.sequence,
             "role": message.role,
             "content": decrypt_text(message.content_encrypted),
-            "created_at": message.created_at.isoformat(),
+            "created_at": isoformat_utc8(message.created_at),
         }
         for message in conversation.messages
     ]
@@ -120,16 +154,23 @@ def conversation_payload(conversation: Conversation, *, include_scenario: bool =
         "mode": conversation.mode,
         "agent_version": conversation.agent_version,
         "agent_prompt_hash": conversation.agent_prompt_hash,
+        "lesson_id": conversation.lesson_id,
+        "lesson_version": conversation.lesson_version,
         "status": conversation.status,
         "scenario_id": conversation.scenario_id,
         "scenario_version": conversation.scenario_version,
         "scenario_confirmed": conversation.scenario_confirmed_at is not None,
-        "started_at": conversation.started_at.isoformat(),
-        "ended_at": conversation.ended_at.isoformat() if conversation.ended_at else None,
+        "started_at": isoformat_utc8(conversation.started_at),
+        "ended_at": isoformat_utc8(conversation.ended_at),
         "messages": messages,
     }
     if include_scenario:
         payload["scenario"] = decrypt_json(conversation.scenario_snapshot_encrypted)
+    payload["course"] = (
+        course_payload(decrypt_json(conversation.agent_state_encrypted))
+        if conversation.lesson_id
+        else {}
+    )
     return payload
 
 
@@ -160,12 +201,18 @@ def _completion_payload(result: AgentTurnResult) -> Dict[str, Any]:
 def _event_response(db: Session, event: TurnEvent) -> Dict[str, Any]:
     if event.status in {"success", "safety"} and event.assistant_message_id:
         message = db.get(Message, event.assistant_message_id)
+        conversation = db.get(Conversation, event.conversation_id)
         return {
             "reply": decrypt_text(message.content_encrypted) if message else "",
             "status": event.status,
             "trace": decrypt_json(event.trace_encrypted),
             "safety_event": event.safety_event,
             "deduplicated": True,
+            "course": (
+                course_payload(decrypt_json(conversation.agent_state_encrypted))
+                if conversation and conversation.lesson_id
+                else {}
+            ),
         }
     raise RuntimeError("该请求已经处理失败，请修改内容后重试。")
 
@@ -190,7 +237,7 @@ def process_turn(
 
     if conversation.status != "active":
         raise ValueError("会话已经结束。")
-    if conversation.mode == "cbt" and conversation.scenario_confirmed_at is None:
+    if conversation.mode == "cbt" and not conversation.lesson_id and conversation.scenario_confirmed_at is None:
         raise ValueError("请先阅读并确认语境卡。")
 
     request_token = str(uuid.uuid4())
@@ -219,12 +266,12 @@ def process_turn(
         user_message = Message(
             conversation_id=conversation.id,
             sequence=next_sequence,
-            role="elderly",
+            role="learner" if conversation.lesson_id else "elderly",
             content_encrypted=encrypt_text(content),
         )
         db.add(user_message)
         db.flush()
-        runtime_agent_version = agent_version_for_mode(conversation.mode)
+        runtime_agent_version = agent_version_for_mode(conversation.mode, conversation.lesson_id)
         event = TurnEvent(
             conversation_id=conversation.id,
             user_message_id=user_message.id,
@@ -243,13 +290,34 @@ def process_turn(
         ]
 
         if any(keyword in content for keyword in SAFETY_KEYWORDS):
+            if conversation.lesson_id:
+                safety_trace = {
+                    "implementation": "structured_cbt_course",
+                    "lesson_id": conversation.lesson_id,
+                    "lesson_version": conversation.lesson_version,
+                    "safety": "keyword_intercept",
+                }
+            elif conversation.mode == "cbt":
+                safety_trace = {"implementation": "llm_prompt_only", "safety": "keyword_intercept"}
+            else:
+                safety_trace = {}
             result = AgentTurnResult(
                 reply=SAFETY_REPLY,
                 mode=conversation.mode,
-                trace={"implementation": "llm_prompt_only", "safety": "keyword_intercept"}
-                if conversation.mode == "cbt"
-                else {},
+                trace=safety_trace,
                 safety_event="keyword_safety_intercept",
+            )
+        elif conversation.mode == "cbt" and conversation.lesson_id:
+            state = decrypt_json(conversation.agent_state_encrypted) or new_course_state(conversation.lesson_id)
+            course_result = process_course_answer(state, content)
+            conversation.agent_state_encrypted = encrypt_json(course_result.state)
+            if course_result.state.get("completed"):
+                conversation.status = "ended"
+                conversation.ended_at = utcnow()
+            result = AgentTurnResult(
+                reply=course_result.reply,
+                mode="cbt",
+                trace=course_result.trace,
             )
         elif conversation.mode == "cbt":
             result = cbt_factory().reply_turn(history)
@@ -280,6 +348,11 @@ def process_turn(
             "trace": result.trace,
             "safety_event": result.safety_event,
             "deduplicated": False,
+            "course": (
+                course_payload(decrypt_json(conversation.agent_state_encrypted))
+                if conversation.lesson_id
+                else {}
+            ),
         }
     except Exception as exc:
         db.rollback()
@@ -325,8 +398,8 @@ def turn_event_payload(event: TurnEvent) -> Dict[str, Any]:
         "error": decrypt_text(event.error_encrypted),
         "trace": decrypt_json(event.trace_encrypted),
         "safety_event": event.safety_event,
-        "created_at": event.created_at.isoformat(),
-        "completed_at": event.completed_at.isoformat() if event.completed_at else None,
+        "created_at": isoformat_utc8(event.created_at),
+        "completed_at": isoformat_utc8(event.completed_at),
     }
 
 

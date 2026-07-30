@@ -50,6 +50,8 @@ class Conversation(Base):
     mode: Mapped[str] = mapped_column(String(20), index=True)
     agent_version: Mapped[str] = mapped_column(String(80), index=True)
     agent_prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lesson_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    lesson_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     scenario_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
     scenario_version: Mapped[str | None] = mapped_column(String(30), nullable=True)
     scenario_snapshot_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)

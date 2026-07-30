@@ -84,6 +84,7 @@ DATA_ENCRYPTION_KEY=<urlsafe-base64-encoded-32-byte-key>
 INVITE_CODES=<anonymous-label>:<invite-code>
 ADMIN_PASSWORD=<strong-admin-password>
 CONSENT_VERSION=2026-07-v1
+CBT_COURSE_VERSION=cbt-course-v1
 CBT_AGENT_VERSION=cbt-v1
 DAILY_CHAT_AGENT_VERSION=daily-chat-v1
 SESSION_HOURS=12

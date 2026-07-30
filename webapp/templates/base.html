@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="用于老年人角色扮演对话实验的测试平台">
+  <meta name="description" content="用于课堂研究的陪伴对话与 CBT 数字课程平台">
   <title>{% block title %}陪伴对话实验室{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=20260723-9">
-  <script src="{{ url_for('static', path='app.js') }}?v=20260723-9" defer></script>
+  <link rel="icon" href="{{ url_for('static', path='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=20260730-1">
+  <script src="{{ url_for('static', path='app.js') }}?v=20260730-1" defer></script>
 </head>
 <body data-page="{% block page %}base{% endblock %}">
   <header class="topbar">

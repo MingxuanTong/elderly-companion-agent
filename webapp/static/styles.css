@@ -187,6 +187,113 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
 .composer-footer > span { color: var(--muted); font-size: 10px; }
 .ended-banner { padding: 16px; text-align: center; background: var(--sage); color: var(--green); font-size: 12px; }
 .send-button { background: var(--green); color: white; padding: 11px 18px; border-radius: 4px; }
+.course-catalog-shell { max-width: 1380px; margin: 0 auto; padding: 64px 28px 110px; }
+.course-catalog-hero { min-height: 330px; padding: clamp(38px, 6vw, 76px); display: grid; grid-template-columns: 1.15fr .85fr; gap: 70px; align-items: end; color: white; background: var(--green-dark); position: relative; overflow: hidden; }
+.course-catalog-hero::after { content: "8"; position: absolute; right: 2vw; top: -105px; color: rgba(255,255,255,.045); font: 430px/1 Georgia, serif; pointer-events: none; }
+.course-catalog-hero .eyebrow { color: var(--yellow); }
+.course-catalog-hero h1 { margin: 0; max-width: 660px; font: clamp(46px, 6vw, 78px)/1.12 Georgia, "Songti SC", serif; font-weight: 500; letter-spacing: -.05em; }
+.catalog-intro { position: relative; z-index: 1; padding: 26px 0 4px 30px; border-left: 1px solid rgba(255,255,255,.25); }
+.catalog-intro p { margin: 0; color: #d5e0d8; font-size: 15px; line-height: 1.9; }
+.catalog-intro span { display: inline-block; margin-top: 22px; padding: 8px 12px; color: var(--ink); background: var(--yellow); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.catalog-consent-warning { margin-top: 20px; padding: 17px 20px; border: 1px solid #d7b75c; background: #fff8dd; color: #766536; font-size: 13px; }
+.lesson-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin-top: 34px; border: 1px solid var(--line); background: var(--line); }
+.lesson-card { min-height: 430px; padding: 24px; display: flex; flex-direction: column; position: relative; overflow: hidden; background: var(--cream); transition: transform .25s, box-shadow .25s; animation: lesson-rise .45s both; animation-delay: calc(var(--lesson-index, 0) * .04s); }
+.lesson-card.available:hover { z-index: 1; transform: translateY(-7px); box-shadow: 0 22px 46px rgba(23,35,28,.16); }
+.lesson-card.locked { color: #7f8580; background: #efeee8; }
+.lesson-card.locked::after { content: ""; position: absolute; inset: auto -40px 72px auto; width: 130px; height: 1px; background: #bfc1ba; transform: rotate(-42deg); }
+@keyframes lesson-rise { from { opacity: 0; transform: translateY(12px); } }
+.lesson-card-topline { min-height: 26px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--coral); font-size: 9px; font-weight: 700; letter-spacing: .15em; }
+.lesson-state { padding: 6px 8px; color: var(--muted); background: var(--paper); font-style: normal; font-size: 9px; letter-spacing: .05em; }
+.lesson-state.active { color: var(--green); background: var(--sage); }
+.lesson-state.complete { color: white; background: var(--green); }
+.lesson-state.ready { color: var(--ink); background: var(--yellow); }
+.lesson-number { margin: 18px 0 8px; color: #dadbd5; font: 76px/.9 Georgia, serif; letter-spacing: -.08em; }
+.lesson-card.available .lesson-number { color: var(--sage); }
+.lesson-card h2 { margin: 8px 0 12px; font: 27px/1.25 Georgia, "Songti SC", serif; }
+.lesson-card > p { margin: 0; min-height: 68px; color: var(--muted); font-size: 13px; line-height: 1.75; }
+.lesson-card dl { margin: 24px 0; display: grid; gap: 10px; }
+.lesson-card dl div { display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 10px; }
+.lesson-card dt { color: var(--muted); }
+.lesson-card dd { margin: 0; font-weight: 700; }
+.lesson-actions { min-height: 54px; margin-top: auto; display: flex; flex-direction: column; gap: 9px; align-items: stretch; }
+.lesson-primary-action { min-height: 46px; padding: 0 15px; border: 0; display: flex; align-items: center; justify-content: space-between; background: var(--green); color: white; cursor: pointer; font-size: 12px; font-weight: 700; }
+.lesson-primary-action:hover { background: var(--green-dark); }
+.lesson-review-action { color: var(--muted); font-size: 10px; text-align: center; text-decoration: underline; text-underline-offset: 3px; }
+.lesson-locked-label { padding-top: 14px; color: #929790; font-size: 11px; border-top: 1px solid #cfd0ca; }
+.catalog-disclaimer { margin: 26px 0 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.lesson-shell { min-height: calc(100vh - 82px); display: grid; grid-template-columns: minmax(280px, 350px) minmax(0, 1fr); background: linear-gradient(90deg, var(--green-dark) 350px, var(--cream) 350px); }
+.lesson-sidebar { min-height: calc(100vh - 82px); padding: 34px 34px 48px; color: white; background: var(--green-dark); position: sticky; top: 0; align-self: start; }
+.lesson-back { color: #acc0b1; font-size: 11px; }
+.lesson-sidebar-number { margin: 36px 0 6px; color: rgba(255,255,255,.1); font: 104px/.8 Georgia, serif; letter-spacing: -.09em; }
+.lesson-sidebar .eyebrow { color: var(--yellow); }
+.lesson-sidebar h1 { margin: 0 0 14px; font: 36px/1.18 Georgia, "Songti SC", serif; font-weight: 500; }
+.lesson-sidebar > p:not(.eyebrow):not(.lesson-privacy) { margin: 0; color: #bdccc1; font-size: 12px; line-height: 1.75; }
+.lesson-progress-label { margin-top: 34px; display: flex; justify-content: space-between; color: #dfe7e1; font-size: 10px; }
+.lesson-progress-label strong { color: var(--yellow); font: 16px Georgia, serif; }
+.lesson-progress-track { width: 100%; height: 4px; margin-top: 8px; display: block; border: 0; border-radius: 0; overflow: hidden; background: rgba(255,255,255,.14); }
+.lesson-progress-track::-webkit-progress-bar { background: rgba(255,255,255,.14); }
+.lesson-progress-track::-webkit-progress-value { background: var(--yellow); transition: width .5s ease; }
+.lesson-progress-track::-moz-progress-bar { background: var(--yellow); }
+.lesson-phase-list { margin: 28px 0 0; padding: 0; list-style: none; }
+.lesson-phase-list li { min-height: 40px; display: flex; align-items: center; gap: 12px; color: #71877a; font-size: 11px; position: relative; }
+.lesson-phase-list li::after { content: ""; width: 1px; height: 13px; position: absolute; left: 12px; bottom: -1px; background: rgba(255,255,255,.15); }
+.lesson-phase-list li:last-child::after { display: none; }
+.lesson-phase-list li span { width: 25px; height: 25px; display: grid; place-items: center; border: 1px solid #5f7769; border-radius: 50%; font: 9px Georgia, serif; }
+.lesson-phase-list li.done { color: #9fb0a4; }
+.lesson-phase-list li.done span { color: var(--ink); border-color: var(--sage); background: var(--sage); }
+.lesson-phase-list li.current { color: white; font-weight: 700; }
+.lesson-phase-list li.current span { color: var(--ink); border-color: var(--yellow); background: var(--yellow); box-shadow: 0 0 0 5px rgba(241,204,97,.1); }
+.lesson-privacy { margin: 34px 0 0; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.14); color: #71877a; font-size: 9px; line-height: 1.65; }
+.lesson-workspace { width: min(880px, calc(100% - 64px)); margin: 0 auto; padding: 48px 0 90px; }
+.lesson-workspace-heading { padding-bottom: 20px; display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.lesson-workspace-heading h2 { margin: 0; font: 34px Georgia, "Songti SC", serif; }
+.lesson-save-state { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 10px; }
+.lesson-save-state i { width: 7px; height: 7px; border-radius: 50%; background: #55a774; box-shadow: 0 0 0 4px rgba(85,167,116,.12); }
+.lesson-message-list { padding: 34px 0 8px; }
+.lesson-message { max-width: 82%; margin: 0 0 24px; animation: message-in .25s both; }
+@keyframes message-in { from { opacity: 0; transform: translateY(5px); } }
+.lesson-message > span { display: block; margin-bottom: 7px; color: var(--muted); font-size: 9px; letter-spacing: .06em; }
+.lesson-message p { margin: 0; padding: 17px 19px; border: 1px solid var(--line); border-radius: 2px 15px 15px 15px; background: white; font-size: 14px; line-height: 1.85; }
+.lesson-message.learner { margin-left: auto; text-align: right; }
+.lesson-message.learner p { color: white; text-align: left; border-color: var(--green); border-radius: 15px 2px 15px 15px; background: var(--green); }
+.lesson-material { margin: 25px 0 30px; padding: 20px; border: 1px solid var(--line); background: var(--paper); position: relative; }
+.material-label { position: absolute; left: 20px; top: -12px; padding: 5px 9px; color: white; background: var(--coral); font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.lesson-material img { display: block; max-width: 100%; max-height: 520px; margin: 12px auto 0; object-fit: contain; mix-blend-mode: multiply; }
+.lesson-material figcaption { margin-top: 16px; color: var(--muted); font-size: 11px; line-height: 1.65; text-align: center; }
+.formulation-board { margin: 28px 0; padding: 26px; border: 1px solid var(--green); background: #f1f6f2; }
+.formulation-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; }
+.formulation-heading span { color: var(--coral); font-size: 9px; font-weight: 700; letter-spacing: .15em; }
+.formulation-heading h3 { margin: 0; font: 24px Georgia, "Songti SC", serif; }
+.formulation-grid { margin-top: 22px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.formulation-grid article { min-height: 132px; padding: 18px; border: 1px solid #cddbd1; background: white; position: relative; }
+.formulation-grid article::after { content: "↔"; position: absolute; right: 10px; bottom: 6px; color: #b7c9bc; font: 22px Georgia, serif; }
+.formulation-grid article.situation { grid-column: 1 / -1; min-height: 100px; border-left: 5px solid var(--coral); }
+.formulation-grid article.situation::after { content: "↓"; }
+.formulation-grid small { color: var(--green); font-size: 9px; font-weight: 700; }
+.formulation-grid p { margin: 10px 0 0; line-height: 1.7; }
+.formulation-grid i { display: inline-block; margin-top: 9px; padding: 4px 7px; color: #7c6030; background: #fff5d7; font-size: 9px; font-style: normal; }
+.course-composer { margin-top: 28px; padding: 24px; border-top: 4px solid var(--yellow); background: var(--paper); }
+.course-composer > label { margin-top: 0; }
+.course-composer textarea { min-height: 118px; resize: vertical; background: white; }
+.course-composer-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.course-composer-footer > span { color: var(--muted); font-size: 10px; }
+.scale-fieldset { margin: 0; padding: 0; border: 0; }
+.scale-fieldset legend { margin-bottom: 16px; font: 20px Georgia, "Songti SC", serif; }
+.scale-options { display: grid; grid-template-columns: repeat(11, 1fr); gap: 5px; }
+.scale-choice { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 50%; background: white; color: var(--green); cursor: pointer; font: 14px Georgia, serif; transition: .16s; }
+.scale-choice:hover { color: var(--ink); border-color: var(--yellow); background: var(--yellow); transform: translateY(-2px); }
+.scale-choice:disabled { cursor: wait; opacity: .45; }
+.scale-anchors { margin-top: 9px; display: flex; justify-content: space-between; color: var(--muted); font-size: 9px; }
+.course-continue-button { width: 100%; min-height: 58px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; border: 0; color: white; background: var(--green); cursor: pointer; font-weight: 700; }
+.course-continue-button:hover { background: var(--green-dark); }
+.lesson-complete-card { margin-top: 32px; padding: 38px; color: white; background: var(--green); position: relative; overflow: hidden; }
+.lesson-complete-card::after { content: "✓"; position: absolute; right: 20px; top: -42px; color: rgba(255,255,255,.08); font: 190px Georgia, serif; }
+.lesson-complete-card > span { color: var(--yellow); font-size: 10px; font-weight: 700; letter-spacing: .16em; }
+.lesson-complete-card h2 { margin: 12px 0; font: 38px Georgia, "Songti SC", serif; }
+.lesson-complete-card p { max-width: 620px; color: #d4e0d7; line-height: 1.8; }
+.lesson-complete-card > div { position: relative; z-index: 1; display: flex; gap: 10px; margin-top: 24px; }
+.lesson-complete-card .primary-button { color: var(--ink); background: var(--yellow); }
+.lesson-complete-card .secondary-button { color: white; border-color: rgba(255,255,255,.55); }
 .admin-login-shell { min-height: calc(100vh - 82px); display: grid; place-items: center; background: var(--green-dark); }
 .admin-shell, .admin-detail-shell { max-width: 1320px; margin: 0 auto; padding: 62px 28px 100px; }
 .admin-heading h1, .detail-heading h1 { margin: 0; font: 42px Georgia, "Songti SC", serif; }
@@ -241,6 +348,16 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
   .chat-sidebar { padding: 25px; }
   .chat-sidebar h1 { margin-bottom: 15px; }
   .chat-main { min-height: 70vh; }
+  .course-catalog-hero { grid-template-columns: 1fr; gap: 36px; }
+  .catalog-intro { padding: 22px 0 0; border-left: 0; border-top: 1px solid rgba(255,255,255,.25); }
+  .lesson-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lesson-shell { grid-template-columns: 1fr; background: var(--cream); }
+  .lesson-sidebar { min-height: auto; position: static; }
+  .lesson-sidebar-number { margin-top: 24px; font-size: 76px; }
+  .lesson-phase-list { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+  .lesson-phase-list li { min-height: auto; display: block; text-align: center; font-size: 9px; }
+  .lesson-phase-list li span { margin: 0 auto 7px; }
+  .lesson-phase-list li::after { display: none; }
   .admin-scenario { grid-template-columns: 1fr; gap: 8px; }
 }
 @media (max-width: 620px) {
@@ -257,6 +374,26 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
   .scenario-facts { grid-template-columns: 1fr; }
   .mode-grid { grid-template-columns: 1fr; }
   .mode-card { min-height: 240px; }
+  .course-catalog-shell { padding: 24px 14px 70px; }
+  .course-catalog-hero { min-height: 360px; padding: 34px 24px; }
+  .course-catalog-hero h1 { font-size: 44px; }
+  .lesson-grid { grid-template-columns: 1fr; }
+  .lesson-card { min-height: 390px; }
+  .lesson-sidebar { padding: 28px 22px 32px; }
+  .lesson-phase-list { grid-template-columns: repeat(5, minmax(70px, 1fr)); overflow-x: auto; padding-bottom: 8px; }
+  .lesson-workspace { width: calc(100% - 30px); padding: 32px 0 60px; }
+  .lesson-workspace-heading { align-items: flex-start; gap: 12px; }
+  .lesson-workspace-heading h2 { font-size: 29px; }
+  .lesson-message { max-width: 94%; }
+  .lesson-material { padding: 14px; }
+  .formulation-board { padding: 17px; }
+  .formulation-heading { align-items: flex-start; flex-direction: column; gap: 7px; }
+  .formulation-grid { grid-template-columns: 1fr; }
+  .formulation-grid article.situation { grid-column: auto; }
+  .course-composer { padding: 18px 14px; }
+  .scale-options { grid-template-columns: repeat(6, 1fr); row-gap: 9px; }
+  .lesson-complete-card { padding: 28px 22px; }
+  .lesson-complete-card > div { flex-direction: column; }
   .cbt-intro { padding: 28px 20px; }
   .roleplay-brief { grid-template-columns: 46px 1fr; gap: 16px; margin-top: 36px; padding: 22px 18px; }
   .roleplay-icon { width: 44px; height: 44px; font-size: 18px; }
