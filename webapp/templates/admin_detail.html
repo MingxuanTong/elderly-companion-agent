@@ -8,7 +8,7 @@
     <div><p class="eyebrow">SESSION {{ conversation.id[:8] }}</p><h1>{{ conversation.participant_label }} · {{ "CBT" if conversation.mode == "cbt" else "Daily Chat" }}</h1></div>
     <div class="export-actions"><a href="/admin/exports/{{ conversation.id }}.json">导出对话 JSON</a><a href="/admin/exports/{{ conversation.id }}/full.json">导出完整 JSON</a><a href="/admin/exports/{{ conversation.id }}.csv">导出 CSV</a><button id="admin-delete" data-conversation-id="{{ conversation.id }}">删除会话</button></div>
   </div>
-  <section class="admin-scenario"><span>Agent 版本 {{ conversation.agent_version }}</span><p>Prompt SHA-256：{{ conversation.agent_prompt_hash or "历史数据无指纹" }}</p></section>
+  <section class="admin-scenario"><span>Agent 版本 {{ conversation.agent_version }}</span><p>Prompt SHA-256：{{ conversation.agent_prompt_hash or "历史数据无指纹" }}</p>{% if conversation.lesson_id %}<small>课程 {{ conversation.lesson_id }} · 版本 {{ conversation.lesson_version }}</small>{% endif %}</section>
   {% if conversation.scenario %}
   <section class="admin-scenario"><span>{{ conversation.scenario.title }}</span><p>{{ conversation.scenario.background }} {{ conversation.scenario.recent_event }}</p><small>版本 {{ conversation.scenario_version }}</small></section>
   {% endif %}

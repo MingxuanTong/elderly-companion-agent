@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-import hashlib
 import os
 import tempfile
 import unittest
@@ -25,15 +23,14 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
-from agent_runtime import AgentTurnResult
-from azure_chat_client import ChatCompletionResult
-from azure_chat_client import AzureChatCompletionsClient
+from daily_agent.agent_runtime import AgentTurnResult
+from daily_agent.azure_chat_client import AzureChatCompletionsClient
 from webapp.config import _database_url
 from webapp.database import Base, engine_options_for
 from webapp.main import app, format_utc8, startup
 from webapp.models import Conversation, Participant, RateLimitBucket, TurnEvent
 from webapp.rate_limit import _increment_bucket, _key_hash, enforce_rate_limit
-from webapp.security import decrypt_text, encrypt_text, hash_secret
+from webapp.security import decrypt_text, encrypt_json, encrypt_text, hash_secret
 from webapp.scenarios import SCENARIOS
 from webapp.services import (
     confirm_scenario,
@@ -43,28 +40,6 @@ from webapp.services import (
     full_export_payload,
     process_turn,
 )
-from llm_cbt.prompt import LLM_CBT_SYSTEM_PROMPT
-
-
-class FakeLLMCBTAgent:
-    histories = []
-
-    def reply_turn(self, history):
-        self.__class__.histories.append(history)
-        return AgentTurnResult(
-            reply="听起来您这两天心里很不好受。",
-            mode="cbt",
-            trace={"implementation": "llm_prompt_only"},
-            completion=ChatCompletionResult(
-                text="听起来您这两天心里很不好受。",
-                model="test-model",
-                deployment="test-deployment",
-                api_version="test-api-version",
-                request_id="request-1",
-                finish_reason="stop",
-                usage={"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18},
-            ),
-        )
 
 
 class FakeDailyAgent:
@@ -86,19 +61,25 @@ class WebAppServiceTest(unittest.TestCase):
         self.participant = Participant(label=f"student-{uuid.uuid4()}", invite_hash=hash_secret("code"))
         self.db.add(self.participant)
         self.db.commit()
-        FakeLLMCBTAgent.histories = []
 
     def tearDown(self):
         self.db.close()
         self.engine.dispose()
 
-    def test_cbt_scenario_is_persistent_and_never_sent_to_agent(self):
-        conversation = create_conversation(self.db, self.participant.id, "cbt")
-        self.assertEqual(conversation.agent_version, "cbt-v1")
-        self.assertEqual(
-            conversation.agent_prompt_hash,
-            hashlib.sha256(LLM_CBT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+    def test_historical_cbt_scenario_is_persistent_exportable_and_read_only(self):
+        scenario = dict(SCENARIOS["loneliness"])
+        conversation = Conversation(
+            participant_id=self.participant.id,
+            mode="cbt",
+            agent_version="cbt-v1",
+            agent_prompt_hash="a" * 64,
+            scenario_id=scenario["id"],
+            scenario_version=scenario["version"],
+            scenario_snapshot_encrypted=encrypt_json(scenario),
         )
+        self.db.add(conversation)
+        self.db.commit()
+        self.assertEqual(conversation.agent_version, "cbt-v1")
         first_payload = conversation_payload(conversation)
         self.assertTrue(conversation.scenario_id)
         self.assertEqual(conversation.scenario_version, "2.0")
@@ -109,44 +90,20 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(conversation_payload(reloaded)["scenario"], first_payload["scenario"])
         confirm_scenario(self.db, reloaded)
 
-        result = process_turn(
-            self.db,
-            reloaded,
-            content="这两天心里很难受。",
-            idempotency_key="idem-scenario-001",
-            cbt_factory=FakeLLMCBTAgent,
-        )
-        sent_json = json.dumps(FakeLLMCBTAgent.histories[-1], ensure_ascii=False)
-        for private_field in (
-            "background",
-            "recent_event",
-            "automatic_thought",
-            "deeper_meaning",
-            "intermediate_belief",
-            "emotion",
-            "coping_strategy",
-            "resources",
-            "opening",
-        ):
-            self.assertNotIn(first_payload["scenario"][private_field], sent_json)
-        self.assertEqual(result["trace"]["implementation"], "llm_prompt_only")
+        with self.assertRaisesRegex(ValueError, "已归档"):
+            process_turn(
+                self.db,
+                reloaded,
+                content="这两天心里很难受。",
+                idempotency_key="idem-scenario-001",
+            )
 
         self.db.expire_all()
         exported = full_export_payload(self.db.get(Conversation, conversation.id))
         self.assertEqual(exported["scenario"]["id"], first_payload["scenario"]["id"])
-        self.assertEqual(exported["turn_events"][0]["model"], "test-model")
-        self.assertEqual(exported["turn_events"][0]["deployment"], "test-deployment")
-        self.assertEqual(exported["turn_events"][0]["api_version"], "test-api-version")
-        self.assertEqual(exported["turn_events"][0]["usage"]["total_tokens"], 18)
-        self.assertEqual(exported["turn_events"][0]["agent_version"], "cbt-v1")
-        self.assertEqual(exported["turn_events"][0]["agent_prompt_hash"], conversation.agent_prompt_hash)
-        self.assertEqual(
-            dialogue_history_payload(self.db.get(Conversation, conversation.id)),
-            [
-                {"role": "elderly", "content": "这两天心里很难受。"},
-                {"role": "agent", "content": "听起来您这两天心里很不好受。"},
-            ],
-        )
+        self.assertEqual(exported["turn_events"], [])
+        self.assertEqual(dialogue_history_payload(self.db.get(Conversation, conversation.id)), [])
+
     def test_all_cbt_scenarios_use_ccd_inspired_version_two_schema(self):
         expected_fields = {
             "background",
@@ -209,36 +166,6 @@ class WebAppServiceTest(unittest.TestCase):
             "2026-07-23 10:03",
         )
 
-    def test_llm_cbt_is_stateless_and_receives_persisted_history(self):
-        conversation = create_conversation(self.db, self.participant.id, "cbt")
-        confirm_scenario(self.db, conversation)
-        process_turn(
-            self.db,
-            conversation,
-            content="我觉得很孤独。",
-            idempotency_key="idem-state-0001",
-            cbt_factory=FakeLLMCBTAgent,
-        )
-        self.db.expire_all()
-        conversation = self.db.get(Conversation, conversation.id)
-        process_turn(
-            self.db,
-            conversation,
-            content="每天都没人说话。",
-            idempotency_key="idem-state-0002",
-            cbt_factory=FakeLLMCBTAgent,
-        )
-        self.assertEqual(
-            [item["content"] for item in FakeLLMCBTAgent.histories[-1]],
-            [
-                "我觉得很孤独。",
-                "听起来您这两天心里很不好受。",
-                "每天都没人说话。",
-            ],
-        )
-        self.db.expire_all()
-        self.assertIsNone(self.db.get(Conversation, conversation.id).agent_state_encrypted)
-
     def test_provider_failure_is_audited_without_plaintext(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
         with self.assertRaisesRegex(RuntimeError, "simulated provider failure"):
@@ -254,26 +181,6 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(event.error_type, "RuntimeError")
         self.assertNotIn("simulated provider failure", event.error_encrypted)
         self.assertEqual(decrypt_text(event.error_encrypted), "simulated provider failure")
-
-    def test_llm_cbt_safety_intercept_is_audited_without_model_call(self):
-        conversation = create_conversation(self.db, self.participant.id, "cbt")
-        confirm_scenario(self.db, conversation)
-
-        result = process_turn(
-            self.db,
-            conversation,
-            content="我不想活了。",
-            idempotency_key="idem-safety-0001",
-            cbt_factory=FakeLLMCBTAgent,
-        )
-
-        self.assertEqual(result["status"], "safety")
-        self.assertEqual(result["safety_event"], "keyword_safety_intercept")
-        self.assertEqual(result["trace"]["implementation"], "llm_prompt_only")
-        self.assertEqual(FakeLLMCBTAgent.histories, [])
-        event = self.db.scalar(select(TurnEvent).where(TurnEvent.conversation_id == conversation.id))
-        self.assertEqual(event.status, "safety")
-        self.assertEqual(event.safety_event, "keyword_safety_intercept")
 
     def test_idempotency_returns_same_reply_without_extra_messages(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
@@ -410,7 +317,7 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertEqual(client.get("/app").status_code, 401)
             self.assertIn("输入你的实验邀请码", client.get("/").text)
 
-    def test_invite_consent_and_cbt_scenario_flow(self):
+    def test_invite_consent_and_conversational_course_flow(self):
         with TestClient(app) as client:
             landing = client.get("/")
             self.assertEqual(landing.status_code, 200)
@@ -420,88 +327,78 @@ class WebAppApiFlowTest(unittest.TestCase):
             csrf = client.cookies.get("csrf_token")
             headers = {"X-CSRF-Token": csrf}
 
-            denied = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
+            denied = client.post("/api/cbt-course/lessons/lesson-1/start", json={}, headers=headers)
             self.assertEqual(denied.status_code, 403)
             consent = client.post("/api/consents", json={"agreed": True}, headers=headers)
             self.assertEqual(consent.status_code, 200)
-            created = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
+
+            legacy_creation = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
+            self.assertEqual(legacy_creation.status_code, 400)
+            self.assertIn("课程目录", legacy_creation.json()["detail"])
+
+            catalog = client.get("/cbt-course")
+            self.assertEqual(catalog.status_code, 200)
+            self.assertEqual(catalog.text.count('class="course-tile '), 8)
+            self.assertIn("认知行为三角", catalog.text)
+            self.assertIn("捕捉我的思维", catalog.text)
+            self.assertEqual(catalog.text.count("内容准备中"), 7)
+            self.assertIn("/static/cbt_course/course.css", catalog.text)
+            self.assertEqual(client.get("/static/cbt_course/course.css").status_code, 200)
+            course_asset = client.get("/cbt-course-assets/lesson_1/course-overview.svg")
+            self.assertEqual(course_asset.status_code, 200)
+            self.assertIn("image/svg+xml", course_asset.headers["content-type"])
+
+            created = client.post("/api/cbt-course/lessons/lesson-1/start", json={}, headers=headers)
             self.assertEqual(created.status_code, 200)
             conversation_id = created.json()["id"]
-            self.assertTrue(created.json()["scenario_id"])
+            self.assertEqual(created.json()["lesson_id"], "lesson-1")
+            self.assertFalse(created.json()["resumed"])
+            resumed = client.post("/api/cbt-course/lessons/lesson-1/start", json={}, headers=headers)
+            self.assertTrue(resumed.json()["resumed"])
+            self.assertEqual(resumed.json()["id"], conversation_id)
+            unavailable = client.post("/api/cbt-course/lessons/lesson-2/start", json={}, headers=headers)
+            self.assertEqual(unavailable.status_code, 400)
 
-            scenario_page = client.get(f"/conversations/{conversation_id}")
-            self.assertEqual(scenario_page.status_code, 200)
-            self.assertIn("下面的信息只会展示给你", scenario_page.text)
-            self.assertIn("情境版本 2.0", scenario_page.text)
-            self.assertIn("当时想到", scenario_page.text)
-            self.assertIn("最怕意味", scenario_page.text)
-            self.assertIn("心里规则", scenario_page.text)
-            self.assertIn("可用线索", scenario_page.text)
-            self.assertIn('id="exit-experiment"', scenario_page.text)
-            self.assertIn("/static/app.js?v=20260723-9", scenario_page.text)
-            self.assertIn("你掌握的角色信息", scenario_page.text)
+            course_page = client.get(f"/cbt-course/conversations/{conversation_id}")
+            self.assertEqual(course_page.status_code, 200)
+            self.assertIn("认知行为三角", course_page.text)
+            self.assertIn('id="course-message-input"', course_page.text)
+            self.assertIn('class="conversation-send"', course_page.text)
+            self.assertIn("course-overview.svg", course_page.text)
+            self.assertEqual(course_page.text.count("<button"), 1)
+            self.assertNotIn('type="radio"', course_page.text)
+            self.assertNotIn('type="range"', course_page.text)
+            self.assertNotIn("继续按钮", course_page.text)
 
-            abandoned = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
-            self.assertEqual(abandoned.status_code, 200)
-            abandoned_id = abandoned.json()["id"]
-            discarded = client.delete(f"/api/conversations/{abandoned_id}", headers=headers)
-            self.assertEqual(discarded.status_code, 200)
-            self.assertEqual(client.get(f"/api/conversations/{abandoned_id}").status_code, 404)
-            self.assertNotIn(abandoned_id, client.get("/app").text)
-
-            scenario = client.get(f"/api/conversations/{conversation_id}/scenario")
-            self.assertEqual(scenario.status_code, 200)
-            self.assertFalse(scenario.json()["confirmed"])
-            self.assertEqual(scenario.json()["scenario_version"], "2.0")
-            confirmed = client.post(
-                f"/api/conversations/{conversation_id}/scenario/confirm",
-                json={},
+            initial_payload = client.get(f"/api/cbt-course/conversations/{conversation_id}")
+            self.assertEqual(initial_payload.status_code, 200)
+            self.assertEqual(initial_payload.json()["course"]["current_step"], "mood")
+            self.assertEqual(initial_payload.json()["messages"][0]["attachment"]["kind"], "image")
+            legacy_message = client.post(
+                f"/api/conversations/{conversation_id}/messages",
+                json={"content": "不能走旧接口", "idempotency_key": "old-route-course-001"},
                 headers=headers,
             )
-            self.assertEqual(confirmed.status_code, 200)
-            restored = client.get(f"/api/conversations/{conversation_id}")
-            self.assertEqual(restored.json()["scenario_id"], created.json()["scenario_id"])
-            self.assertTrue(restored.json()["scenario_confirmed"])
-
-            chat_page = client.get(f"/conversations/{conversation_id}")
-            self.assertEqual(chat_page.status_code, 200)
-            self.assertIn("语境卡仅供你查看", chat_page.text)
-            self.assertIn("请参考左侧“我的角色语境”", chat_page.text)
-            self.assertIn("你也可以直接参考其中的“开场参考”", chat_page.text)
-            self.assertIn('id="chat-resizer"', chat_page.text)
-            self.assertIn('role="separator"', chat_page.text)
-            self.assertIn('aria-valuenow="360"', chat_page.text)
-            self.assertIn('class="chat-heading-meta"', chat_page.text)
-            sidebar_html = chat_page.text.split('<aside class="chat-sidebar">', 1)[1].split("</aside>", 1)[0]
-            self.assertNotIn("匿名参与者", sidebar_html)
-            self.assertNotIn("开始时间", sidebar_html)
-            self.assertNotIn("SESSION", sidebar_html)
-            for field in (
-                "background",
-                "recent_event",
-                "automatic_thought",
-                "deeper_meaning",
-                "intermediate_belief",
-                "emotion",
-                "behavior",
-                "coping_strategy",
-                "resources",
-                "opening",
-            ):
-                self.assertIn(restored.json()["scenario"][field], chat_page.text)
-            for rule in restored.json()["scenario"]["rules"]:
-                self.assertIn(rule, chat_page.text)
-            ended = client.post(f"/api/conversations/{conversation_id}/end", json={}, headers=headers)
-            self.assertEqual(ended.status_code, 200)
-            self.assertEqual(client.get(f"/api/conversations/{conversation_id}").json()["status"], "ended")
+            self.assertEqual(legacy_message.status_code, 400)
+            mood = client.post(
+                f"/api/cbt-course/conversations/{conversation_id}/messages",
+                json={"content": "6", "idempotency_key": "api-course-mood-001"},
+                headers=headers,
+            )
+            self.assertEqual(mood.status_code, 200)
+            self.assertEqual(mood.json()["course"]["current_step"], "problem")
+            restored = client.get(f"/api/cbt-course/conversations/{conversation_id}").json()
+            self.assertEqual(len(restored["messages"]), 3)
+            self.assertEqual(restored["course"]["current_step"], "problem")
+            redirected = client.get(f"/conversations/{conversation_id}")
+            self.assertEqual(redirected.status_code, 200)
+            self.assertIn("/cbt-course/conversations/", str(redirected.url))
 
             daily_created = client.post("/api/conversations", json={"mode": "daily_chat"}, headers=headers)
             self.assertEqual(daily_created.status_code, 200)
             daily_conversation_id = daily_created.json()["id"]
             client.post(f"/api/conversations/{daily_conversation_id}/end", json={}, headers=headers)
-            active_cbt = client.post("/api/conversations", json={"mode": "cbt"}, headers=headers)
-            self.assertEqual(active_cbt.status_code, 200)
-            active_cbt_id = active_cbt.json()["id"]
+            self.assertIn(f"/cbt-course/conversations/{conversation_id}", client.get("/app").text)
 
             admin_login = client.post("/api/admin/login", json={"password": "test-admin-password"})
             self.assertEqual(admin_login.status_code, 200)
@@ -518,34 +415,24 @@ class WebAppApiFlowTest(unittest.TestCase):
             admin_detail = client.get(f"/admin/conversations/{conversation_id}")
             self.assertEqual(admin_detail.status_code, 200)
             self.assertIn("运行审计", admin_detail.text)
+            self.assertIn("课程 lesson-1", admin_detail.text)
             json_export = client.get(f"/admin/exports/{conversation_id}.json")
             self.assertEqual(json_export.status_code, 200)
-            self.assertEqual(json_export.json(), [])
+            self.assertEqual(len(json_export.json()), 3)
             self.assertIn("dialogue-history-", json_export.headers["content-disposition"])
             full_json_export = client.get(f"/admin/exports/{conversation_id}/full.json")
             self.assertEqual(full_json_export.status_code, 200)
-            self.assertEqual(full_json_export.json()["agent_version"], "cbt-v1")
+            self.assertEqual(full_json_export.json()["lesson_id"], "lesson-1")
+            self.assertEqual(full_json_export.json()["messages"][0]["attachment"]["kind"], "image")
+            self.assertEqual(full_json_export.json()["course_homework_entries"], [])
             self.assertTrue(full_json_export.json()["agent_prompt_hash"])
             csv_export = client.get(f"/admin/exports/{conversation_id}.csv")
             self.assertEqual(csv_export.status_code, 200)
             self.assertIn("conversation_id", csv_export.text)
             self.assertIn("agent_version", csv_export.text)
             self.assertIn("turn_agent_version", csv_export.text)
-            dialogue_json_export = client.get(
-                "/admin/exports/bulk/ended-dialogues.json",
-                params={"mode": "cbt", "agent_version": "cbt-v1"},
-            )
-            self.assertEqual(dialogue_json_export.status_code, 200)
-            history_key = f"history_dialogue_{created.json()['scenario_id']}"
-            self.assertEqual(dialogue_json_export.json(), [{history_key: []}])
-            self.assertEqual(
-                list(dialogue_json_export.json()[0]),
-                [history_key],
-            )
-            self.assertNotIn("history_dialogue", dialogue_json_export.json()[0])
-            self.assertNotIn(conversation_id, dialogue_json_export.text)
-            self.assertNotIn(daily_conversation_id, dialogue_json_export.text)
-            self.assertNotIn(active_cbt_id, dialogue_json_export.text)
+            self.assertIn("lesson_id", csv_export.text)
+            self.assertIn("lesson-1", csv_export.text)
             daily_dialogue_json_export = client.get(
                 "/admin/exports/bulk/ended-dialogues.json",
                 params={
@@ -558,14 +445,6 @@ class WebAppApiFlowTest(unittest.TestCase):
                 daily_dialogue_json_export.json(),
                 [{"history_dialogue_daily_chat": []}],
             )
-            bulk_json_export = client.get(
-                "/admin/exports/bulk/ended.json",
-                params={"mode": "cbt", "agent_version": "cbt-v1"},
-            )
-            self.assertEqual(bulk_json_export.status_code, 200)
-            self.assertEqual([item["id"] for item in bulk_json_export.json()], [conversation_id])
-            self.assertEqual(bulk_json_export.json()[0]["status"], "ended")
-            self.assertEqual(bulk_json_export.json()[0]["agent_version"], "cbt-v1")
 
             admin_headers = {"X-CSRF-Token": client.cookies.get("csrf_token")}
             deleted = client.delete(f"/api/admin/conversations/{conversation_id}", headers=admin_headers)

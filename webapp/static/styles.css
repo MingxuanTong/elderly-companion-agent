@@ -59,7 +59,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); box-shad
 .hero-panel h1 { margin: 0; font: 52px/1.2 Georgia, "Songti SC", serif; letter-spacing: -.03em; }
 .hero-note { color: var(--muted); line-height: 1.8; max-width: 430px; }
 .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.mode-card { min-height: 300px; border: 1px solid var(--line); background: var(--cream); color: var(--ink); padding: 24px; text-align: left; position: relative; cursor: pointer; display: flex; flex-direction: column; transition: .2s; }
+.mode-card { min-height: 300px; border: 1px solid var(--line); background: var(--cream); color: var(--ink); padding: 24px; text-align: left; text-decoration: none; position: relative; cursor: pointer; display: flex; flex-direction: column; transition: .2s; }
 .mode-card:hover { transform: translateY(-5px); box-shadow: var(--shadow); border-color: transparent; }
 .mode-card.cbt { background: var(--green); color: white; border-color: var(--green); }
 .mode-index { position: absolute; right: 20px; top: 18px; opacity: .45; font: 22px Georgia, serif; }

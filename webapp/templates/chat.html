@@ -53,7 +53,7 @@
   <div class="chat-main">
     <div class="chat-heading">
       <div>
-        <p class="eyebrow">SESSION · {{ "CBT Agent" if conversation.mode == "cbt" else "Daily Chat" }}</p>
+        <p class="eyebrow">SESSION · {{ "历史 CBT 记录" if conversation.mode == "cbt" else "Daily Chat" }}</p>
         <h2>对话记录</h2>
       </div>
       <div class="chat-heading-meta">
@@ -81,12 +81,13 @@
       </div>
       {% endfor %}
     </div>
-    <form id="message-form" class="composer" {% if conversation.status != "active" %}hidden{% endif %}>
+    <form id="message-form" class="composer" {% if conversation.status != "active" or conversation.mode != "daily_chat" %}hidden{% endif %}>
       <label class="sr-only" for="message-input">输入老人要说的话</label>
       <textarea id="message-input" maxlength="2000" rows="2" placeholder="用老人角色的口吻输入……" required></textarea>
       <div class="composer-footer"><span id="char-count">0 / 2000</span><button class="send-button" type="submit">发送 <span>↗</span></button></div>
     </form>
-    {% if conversation.status != "active" %}<div class="ended-banner">本次会话已结束，记录仍可在实验首页查看。</div>{% endif %}
+    {% if conversation.mode == "cbt" %}<div class="ended-banner">旧 CBT 角色会话已归档，仅供历史查看与导出，不再生成新回复。</div>
+    {% elif conversation.status != "active" %}<div class="ended-banner">本次会话已结束，记录仍可在实验首页查看。</div>{% endif %}
   </div>
 </section>
 {% endblock %}

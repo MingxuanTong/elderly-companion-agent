@@ -3,12 +3,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Optional
 
-from azure_chat_client import ChatCompletionResult
+from daily_agent.azure_chat_client import ChatCompletionResult
 
 
 @dataclass
 class AgentTurnResult:
-    """Serializable result for one application-facing agent turn."""
+    """Serializable result for one Daily Chat turn."""
 
     reply: str
     mode: str
@@ -18,8 +18,7 @@ class AgentTurnResult:
     completion: Optional[ChatCompletionResult] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        data = asdict(self)
-        return data
+        return asdict(self)
 
 
 def complete_with_metadata_compat(client: Any, messages, **kwargs) -> ChatCompletionResult:

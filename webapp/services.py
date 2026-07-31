@@ -9,21 +9,12 @@ from typing import Any, Dict, Iterable, List, Optional
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from agent_runtime import AgentTurnResult
 from daily_agent import DailyChatAgent
-from llm_cbt import LLMCBTAgent
-from llm_cbt.llm_cbt_agent import SAFETY_KEYWORDS
+from daily_agent.agent_runtime import AgentTurnResult
 from webapp.agent_versions import agent_version_for_mode
 from webapp.config import settings
 from webapp.models import AdminAuditLog, Consent, Conversation, Message, Participant, TurnEvent, utcnow
-from webapp.scenarios import random_scenario
 from webapp.security import decrypt_json, decrypt_text, encrypt_json, encrypt_text, hash_secret, verify_secret
-
-
-SAFETY_REPLY = (
-    "这句话我得认真听着，请先不要一个人扛着。"
-    "现在联系身边可信任的同学、老师或家人；如果有人正面临生命或身体危险，请立即联系当地急救人员。"
-)
 
 
 def bootstrap_invites(db: Session) -> None:
@@ -76,16 +67,14 @@ def record_consent(db: Session, participant_id: str) -> Consent:
 
 
 def create_conversation(db: Session, participant_id: str, mode: str) -> Conversation:
-    scenario: Dict[str, Any] = random_scenario() if mode == "cbt" else {}
+    if mode != "daily_chat":
+        raise ValueError(f"Unsupported conversation mode: {mode}")
     agent_version = agent_version_for_mode(mode)
     conversation = Conversation(
         participant_id=participant_id,
         mode=mode,
         agent_version=agent_version.label,
         agent_prompt_hash=agent_version.prompt_sha256,
-        scenario_id=str(scenario.get("id")) if scenario else None,
-        scenario_version=str(scenario.get("version")) if scenario else None,
-        scenario_snapshot_encrypted=encrypt_json(scenario) if scenario else None,
     )
     db.add(conversation)
     db.commit()
@@ -109,6 +98,7 @@ def conversation_payload(conversation: Conversation, *, include_scenario: bool =
             "sequence": message.sequence,
             "role": message.role,
             "content": decrypt_text(message.content_encrypted),
+            "attachment": decrypt_json(message.attachment_encrypted),
             "created_at": message.created_at.isoformat(),
         }
         for message in conversation.messages
@@ -121,6 +111,8 @@ def conversation_payload(conversation: Conversation, *, include_scenario: bool =
         "agent_version": conversation.agent_version,
         "agent_prompt_hash": conversation.agent_prompt_hash,
         "status": conversation.status,
+        "lesson_id": conversation.lesson_id,
+        "lesson_version": conversation.lesson_version,
         "scenario_id": conversation.scenario_id,
         "scenario_version": conversation.scenario_version,
         "scenario_confirmed": conversation.scenario_confirmed_at is not None,
@@ -177,8 +169,9 @@ def process_turn(
     content: str,
     idempotency_key: str,
     daily_factory=DailyChatAgent,
-    cbt_factory=LLMCBTAgent,
 ) -> Dict[str, Any]:
+    if conversation.mode != "daily_chat":
+        raise ValueError("旧 CBT 角色会话已归档，只能查看或导出。")
     existing = db.scalar(
         select(TurnEvent).where(
             TurnEvent.conversation_id == conversation.id,
@@ -242,19 +235,7 @@ def process_turn(
             for item in conversation.messages
         ]
 
-        if any(keyword in content for keyword in SAFETY_KEYWORDS):
-            result = AgentTurnResult(
-                reply=SAFETY_REPLY,
-                mode=conversation.mode,
-                trace={"implementation": "llm_prompt_only", "safety": "keyword_intercept"}
-                if conversation.mode == "cbt"
-                else {},
-                safety_event="keyword_safety_intercept",
-            )
-        elif conversation.mode == "cbt":
-            result = cbt_factory().reply_turn(history)
-        else:
-            result = daily_factory().reply_turn(history)
+        result = daily_factory().reply_turn(history)
 
         assistant_message = Message(
             conversation_id=conversation.id,
@@ -344,6 +325,15 @@ def dialogue_history_payload(conversation: Conversation) -> List[Dict[str, str]]
 def full_export_payload(conversation: Conversation) -> Dict[str, Any]:
     payload = conversation_payload(conversation, include_scenario=True)
     payload["turn_events"] = [turn_event_payload(event) for event in conversation.turn_events]
+    payload["course_homework_entries"] = [
+        {
+            "id": entry.id,
+            "lesson_id": entry.lesson_id,
+            "payload": decrypt_json(entry.payload_encrypted),
+            "created_at": entry.created_at.isoformat(),
+        }
+        for entry in conversation.homework_entries
+    ]
     return payload
 
 

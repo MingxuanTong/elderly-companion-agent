@@ -50,6 +50,9 @@ class Conversation(Base):
     mode: Mapped[str] = mapped_column(String(20), index=True)
     agent_version: Mapped[str] = mapped_column(String(80), index=True)
     agent_prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lesson_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    lesson_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    active_course_key: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
     scenario_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
     scenario_version: Mapped[str | None] = mapped_column(String(30), nullable=True)
     scenario_snapshot_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -64,6 +67,11 @@ class Conversation(Base):
     participant = relationship("Participant", back_populates="conversations")
     messages = relationship("Message", back_populates="conversation", cascade="all, delete-orphan", order_by="Message.sequence")
     turn_events = relationship("TurnEvent", back_populates="conversation", cascade="all, delete-orphan")
+    homework_entries = relationship(
+        "CourseHomeworkEntry",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+    )
 
 
 class Message(Base):
@@ -75,9 +83,29 @@ class Message(Base):
     sequence: Mapped[int] = mapped_column(Integer)
     role: Mapped[str] = mapped_column(String(20))
     content_encrypted: Mapped[str] = mapped_column(Text)
+    attachment_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     conversation = relationship("Conversation", back_populates="messages")
+
+
+class CourseHomeworkEntry(Base):
+    __tablename__ = "course_homework_entries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        index=True,
+    )
+    participant_id: Mapped[str] = mapped_column(
+        ForeignKey("participants.id", ondelete="CASCADE"),
+        index=True,
+    )
+    lesson_id: Mapped[str] = mapped_column(String(40), index=True)
+    payload_encrypted: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    conversation = relationship("Conversation", back_populates="homework_entries")
 
 
 class TurnEvent(Base):

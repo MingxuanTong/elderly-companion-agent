@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from cbt_course.router import register_course_routes
 from webapp.config import settings
 from webapp.database import SessionLocal, init_database
 from webapp.models import Conversation, Participant
@@ -51,6 +52,8 @@ CSV_EXPORT_FIELDS = [
     "turn_agent_prompt_hash",
     "scenario_id",
     "scenario_version",
+    "lesson_id",
+    "lesson_version",
     "conversation_status",
     "conversation_started_at",
     "conversation_ended_at",
@@ -61,8 +64,14 @@ CSV_EXPORT_FIELDS = [
 ]
 
 BASE_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = BASE_DIR.parent
 app = FastAPI(title="老年人角色扮演对话测试", docs_url=None if settings.is_production else "/docs")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+app.mount(
+    "/cbt-course-assets",
+    StaticFiles(directory=PROJECT_DIR / "cbt_course" / "assets"),
+    name="cbt-course-assets",
+)
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 
@@ -197,12 +206,8 @@ def conversation_page(
     conversation = get_owned_conversation(db, conversation_id, participant.id)
     if not conversation:
         raise HTTPException(404)
-    if conversation.mode == "cbt" and conversation.scenario_confirmed_at is None:
-        return templates.TemplateResponse(
-            request=request,
-            name="scenario.html",
-            context={"conversation": conversation, "scenario": conversation_payload(conversation)["scenario"]},
-        )
+    if conversation.lesson_id:
+        return RedirectResponse(f"/cbt-course/conversations/{conversation.id}", status_code=303)
     return templates.TemplateResponse(
         request=request,
         name="chat.html",
@@ -259,6 +264,8 @@ def conversation_create(
 ):
     if not has_current_consent(db, participant.id):
         raise HTTPException(403, "请先确认测试数据记录告知。")
+    if payload.mode == "cbt":
+        raise HTTPException(400, "请从 CBT 课程目录选择课程。")
     conversation = create_conversation(db, participant.id, payload.mode)
     logger.info("conversation_created participant=%s conversation=%s mode=%s", participant.id, conversation.id, payload.mode)
     return conversation_payload(conversation)
@@ -283,7 +290,7 @@ def scenario_get(
     db: Session = Depends(get_db),
 ):
     conversation = get_owned_conversation(db, conversation_id, participant.id)
-    if not conversation or conversation.mode != "cbt":
+    if not conversation or conversation.mode != "cbt" or conversation.lesson_id:
         raise HTTPException(404)
     return {
         "scenario_id": conversation.scenario_id,
@@ -302,6 +309,8 @@ def scenario_confirm(
     conversation = get_owned_conversation(db, conversation_id, participant.id)
     if not conversation:
         raise HTTPException(404)
+    if conversation.lesson_id:
+        raise HTTPException(400, "课程会话不使用角色语境卡。")
     try:
         confirm_scenario(db, conversation)
     except ValueError as exc:
@@ -325,6 +334,10 @@ def message_create(
     conversation = get_owned_conversation(db, conversation_id, participant.id)
     if not conversation:
         raise HTTPException(404)
+    if conversation.lesson_id:
+        raise HTTPException(400, "请使用课程消息接口继续学习。")
+    if conversation.mode == "cbt":
+        raise HTTPException(400, "旧 CBT 角色会话已归档，只能查看或导出。")
     try:
         result = process_turn(
             db,
@@ -350,6 +363,8 @@ def conversation_delete(
     conversation = get_owned_conversation(db, conversation_id, participant.id)
     if not conversation:
         raise HTTPException(404)
+    if conversation.lesson_id:
+        raise HTTPException(400, "课程记录不能通过旧会话接口删除。")
     db.delete(conversation)
     db.commit()
     logger.info("conversation_deleted participant=%s conversation=%s", participant.id, conversation_id)
@@ -367,6 +382,8 @@ def conversation_end(
     conversation = get_owned_conversation(db, conversation_id, participant.id)
     if not conversation:
         raise HTTPException(404)
+    if conversation.lesson_id:
+        raise HTTPException(400, "课程进度会自动保存，无需手动结束。")
     if conversation.status == "active":
         conversation.status = "ended"
         conversation.ended_at = utcnow()
@@ -413,6 +430,7 @@ def admin_conversation(db: Session, conversation_id: str) -> Conversation:
             selectinload(Conversation.participant),
             selectinload(Conversation.messages),
             selectinload(Conversation.turn_events),
+            selectinload(Conversation.homework_entries),
         )
         .where(Conversation.id == conversation_id)
     )
@@ -443,6 +461,8 @@ def _write_conversation_csv_rows(writer: csv.DictWriter, conversation: Conversat
                 "turn_agent_prompt_hash": turn_event.get("agent_prompt_hash", ""),
                 "scenario_id": payload["scenario_id"] or "",
                 "scenario_version": payload["scenario_version"] or "",
+                "lesson_id": payload["lesson_id"] or "",
+                "lesson_version": payload["lesson_version"] or "",
                 "conversation_status": payload["status"],
                 "conversation_started_at": payload["started_at"],
                 "conversation_ended_at": payload["ended_at"] or "",
@@ -459,7 +479,7 @@ def _safe_filename_fragment(value: str) -> str:
 
 
 def _history_dialogue_export_key(conversation: Conversation) -> str:
-    topic = conversation.scenario_id or conversation.mode
+    topic = conversation.lesson_id or conversation.scenario_id or conversation.mode
     return f"history_dialogue_{topic}"
 
 
@@ -550,11 +570,12 @@ def _ended_conversations(db: Session, mode: str, agent_version: str) -> list[Con
             selectinload(Conversation.participant),
             selectinload(Conversation.messages),
             selectinload(Conversation.turn_events),
+            selectinload(Conversation.homework_entries),
         )
         .where(
             Conversation.mode == mode,
             Conversation.agent_version == agent_version,
-            Conversation.status == "ended",
+            Conversation.status.in_(("ended", "completed")),
         )
         .order_by(Conversation.started_at.asc())
     ).all())
@@ -612,3 +633,12 @@ def admin_delete_conversation(
     db.commit()
     audit_admin(db, "delete_conversation", conversation_id)
     return {"ok": True}
+
+
+register_course_routes(
+    app,
+    get_db=get_db,
+    current_participant=current_participant,
+    require_csrf=require_csrf,
+    templates=templates,
+)
