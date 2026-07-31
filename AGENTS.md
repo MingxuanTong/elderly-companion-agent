@@ -26,9 +26,9 @@
 5. CBT 进入八课目录，以学习者本人身份通过文字对话完成课程。
 6. Daily Chat 可结束、恢复查看或删除；课程自动保存进度，完成后可继续记录课后日记。
 
-### 历史 CBT 语境卡
+### 历史 CBT 语境数据
 
-当前包含：
+历史记录中主要包含：
 
 - `loneliness`
 - `children_relationship`
@@ -58,7 +58,6 @@ webapp/main.py             FastAPI 页面与 API 路由
 webapp/services.py         会话、消息、Agent 调用、审计和导出服务
 webapp/models.py           SQLAlchemy 数据模型
 webapp/security.py         Argon2、会话签名、CSRF、AES-GCM 加解密
-webapp/scenarios.py        历史 CBT 语境卡数据，仅用于兼容与测试
 webapp/templates/          Jinja2 页面，包含 CBT 课程页面
 webapp/static/             原生 JavaScript 与 CSS，包含 CBT 课程前端
 

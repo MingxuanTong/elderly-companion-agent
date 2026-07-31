@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
@@ -125,14 +124,6 @@ def conversation_payload(conversation: Conversation, *, include_scenario: bool =
     return payload
 
 
-def confirm_scenario(db: Session, conversation: Conversation) -> None:
-    if conversation.mode != "cbt" or not conversation.scenario_snapshot_encrypted:
-        raise ValueError("This conversation has no CBT scenario")
-    if conversation.scenario_confirmed_at is None:
-        conversation.scenario_confirmed_at = utcnow()
-        db.commit()
-
-
 def _completion_payload(result: AgentTurnResult) -> Dict[str, Any]:
     completion = result.completion
     if not completion:
@@ -183,9 +174,6 @@ def process_turn(
 
     if conversation.status != "active":
         raise ValueError("会话已经结束。")
-    if conversation.mode == "cbt" and conversation.scenario_confirmed_at is None:
-        raise ValueError("请先阅读并确认语境卡。")
-
     request_token = str(uuid.uuid4())
     stale_before = datetime.now(timezone.utc) - timedelta(minutes=2)
     acquired = db.execute(

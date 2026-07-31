@@ -10,7 +10,7 @@ from typing import Generator, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -27,7 +27,6 @@ from webapp.services import (
     audit_admin,
     authenticate_invite,
     bootstrap_invites,
-    confirm_scenario,
     conversation_payload,
     create_conversation,
     dialogue_history_payload,
@@ -281,41 +280,6 @@ def conversation_get(
     if not conversation:
         raise HTTPException(404)
     return conversation_payload(conversation)
-
-
-@app.get("/api/conversations/{conversation_id}/scenario")
-def scenario_get(
-    conversation_id: str,
-    participant: Participant = Depends(current_participant),
-    db: Session = Depends(get_db),
-):
-    conversation = get_owned_conversation(db, conversation_id, participant.id)
-    if not conversation or conversation.mode != "cbt" or conversation.lesson_id:
-        raise HTTPException(404)
-    return {
-        "scenario_id": conversation.scenario_id,
-        "scenario_version": conversation.scenario_version,
-        "scenario": conversation_payload(conversation)["scenario"],
-        "confirmed": conversation.scenario_confirmed_at is not None,
-    }
-
-
-@app.post("/api/conversations/{conversation_id}/scenario/confirm", dependencies=[Depends(require_csrf)])
-def scenario_confirm(
-    conversation_id: str,
-    participant: Participant = Depends(current_participant),
-    db: Session = Depends(get_db),
-):
-    conversation = get_owned_conversation(db, conversation_id, participant.id)
-    if not conversation:
-        raise HTTPException(404)
-    if conversation.lesson_id:
-        raise HTTPException(400, "课程会话不使用角色语境卡。")
-    try:
-        confirm_scenario(db, conversation)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return {"ok": True}
 
 
 @app.post("/api/conversations/{conversation_id}/messages", dependencies=[Depends(require_csrf)])

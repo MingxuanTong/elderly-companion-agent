@@ -30,16 +30,33 @@ from webapp.database import Base, engine_options_for
 from webapp.main import app, format_utc8, startup
 from webapp.models import Conversation, Participant, RateLimitBucket, TurnEvent
 from webapp.rate_limit import _increment_bucket, _key_hash, enforce_rate_limit
-from webapp.security import decrypt_text, encrypt_json, encrypt_text, hash_secret
-from webapp.scenarios import SCENARIOS
+from webapp.security import decrypt_text, encrypt_json, hash_secret
 from webapp.services import (
-    confirm_scenario,
     conversation_payload,
     create_conversation,
     dialogue_history_payload,
     full_export_payload,
     process_turn,
 )
+
+
+HISTORICAL_SCENARIO = {
+    "id": "loneliness",
+    "version": "2.0",
+    "title": "独居与孤独",
+    "age": 72,
+    "background": "你是一位独居老人，老伴已经去世，平时生活基本能够自理。",
+    "recent_event": "最近几天很少有人来家里，也没有接到熟人的电话。",
+    "automatic_thought": "大概已经没人惦记我了。",
+    "deeper_meaning": "最担心的是自己已经不重要，慢慢被大家忘了。",
+    "intermediate_belief": "别人如果惦记自己就会主动联系。",
+    "emotion": "觉得家里冷清、心里空落落。",
+    "behavior": "常常躺着听收音机，不太想下楼活动。",
+    "coping_strategy": "不主动打电话，也不下楼。",
+    "resources": "楼下有见面会打招呼的邻居。",
+    "opening": "这两天家里静得很，也没人跟我说说话。",
+    "rules": ["每轮只透露一到两个信息。"],
+}
 
 
 class FakeDailyAgent:
@@ -67,7 +84,7 @@ class WebAppServiceTest(unittest.TestCase):
         self.engine.dispose()
 
     def test_historical_cbt_scenario_is_persistent_exportable_and_read_only(self):
-        scenario = dict(SCENARIOS["loneliness"])
+        scenario = dict(HISTORICAL_SCENARIO)
         conversation = Conversation(
             participant_id=self.participant.id,
             mode="cbt",
@@ -88,7 +105,6 @@ class WebAppServiceTest(unittest.TestCase):
         self.db.expire_all()
         reloaded = self.db.get(Conversation, conversation.id)
         self.assertEqual(conversation_payload(reloaded)["scenario"], first_payload["scenario"])
-        confirm_scenario(self.db, reloaded)
 
         with self.assertRaisesRegex(ValueError, "已归档"):
             process_turn(
@@ -104,47 +120,10 @@ class WebAppServiceTest(unittest.TestCase):
         self.assertEqual(exported["turn_events"], [])
         self.assertEqual(dialogue_history_payload(self.db.get(Conversation, conversation.id)), [])
 
-    def test_all_cbt_scenarios_use_ccd_inspired_version_two_schema(self):
-        expected_fields = {
-            "background",
-            "recent_event",
-            "automatic_thought",
-            "deeper_meaning",
-            "intermediate_belief",
-            "emotion",
-            "behavior",
-            "coping_strategy",
-            "resources",
-            "opening",
-        }
-        self.assertEqual(
-            set(SCENARIOS),
-            {
-                "loneliness",
-                "loneliness_after_move",
-                "loneliness_activity_withdrawal",
-                "children_relationship",
-                "children_relationship_cancelled_visit",
-                "children_relationship_disagreement",
-                "health_anxiety",
-                "health_anxiety_palpitations",
-                "health_anxiety_test_result",
-            },
-        )
-        for scenario in SCENARIOS.values():
-            self.assertEqual(scenario["version"], "2.0")
-            self.assertTrue(expected_fields.issubset(scenario))
-            for field in expected_fields:
-                self.assertIsInstance(scenario[field], str)
-                self.assertTrue(scenario[field].strip())
-        expected_titles = {
-            "loneliness": "独居与孤独",
-            "children_relationship": "子女关系担忧",
-            "health_anxiety": "身体不适与健康担忧",
-        }
-        for scenario_id, scenario in SCENARIOS.items():
-            theme = next(theme for theme in expected_titles if scenario_id.startswith(theme))
-            self.assertEqual(scenario["title"], expected_titles[theme])
+    def test_legacy_scenario_routes_are_removed(self):
+        route_paths = {route.path for route in app.routes}
+        self.assertNotIn("/api/conversations/{conversation_id}/scenario", route_paths)
+        self.assertNotIn("/api/conversations/{conversation_id}/scenario/confirm", route_paths)
 
     def test_daily_chat_has_no_scenario(self):
         conversation = create_conversation(self.db, self.participant.id, "daily_chat")
