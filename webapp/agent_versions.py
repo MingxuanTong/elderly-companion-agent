@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from llm_cbt.prompt import LLM_CBT_SYSTEM_PROMPT
 from prompts import DAILY_CHAT_SYSTEM_PROMPT
 from webapp.config import settings
-from webapp.courses import course_definition_sha256
 
 
 @dataclass(frozen=True)
@@ -19,12 +18,7 @@ def _prompt_sha256(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
 
-def agent_version_for_mode(mode: str, lesson_id: str | None = None) -> AgentVersion:
-    if mode == "cbt" and lesson_id:
-        return AgentVersion(
-            label=settings.cbt_course_version,
-            prompt_sha256=course_definition_sha256(),
-        )
+def agent_version_for_mode(mode: str) -> AgentVersion:
     if mode == "cbt":
         return AgentVersion(
             label=settings.cbt_agent_version,

@@ -15,7 +15,6 @@ class ConsentInput(BaseModel):
 
 class ConversationCreate(BaseModel):
     mode: Literal["daily_chat", "cbt"]
-    lesson_id: str | None = Field(default=None, pattern=r"^lesson-[1-8]$")
 
 
 class MessageCreate(BaseModel):

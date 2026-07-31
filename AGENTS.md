@@ -4,14 +4,12 @@
 
 ## 1. 项目目标
 
-这是一个用于课堂研究的“老人陪伴 + CBT 数字课程”实验项目，包含两条学生路径：
+这是一个用于课堂研究的“老人陪伴 Agent”实验项目，包含两种对话方式：
 
 - `DailyChatAgent`：自然、简短的日常陪聊 baseline。
-- CBT 数字课程：网页端 8 课课程目录；第 1 课使用结构化课程状态机推进，不调用 LLM。
+- `LLMCBTAgent`：仅依靠完整 CBT Prompt 推进多轮对话，不维护 Python CBT 状态或阶段图。
 
-原 `LLMCBTAgent` 及命令行实验接口继续保留，供旧实验与历史数据兼容；它不再是学生首页的 CBT 入口。
-
-项目已经从命令行实验扩展为 FastAPI 网页实验平台。学生通过匿名邀请码登录，可以扮演老年人与 Daily Chat Agent 对话，也可以以学习者身份完成 CBT 课程；研究人员在管理员后台查看并导出实验数据。
+项目已经从命令行实验扩展为 FastAPI 网页实验平台。学生通过匿名邀请码登录，扮演老年人与 Agent 对话；研究人员在管理员后台查看并导出实验数据。
 
 当前项目用于系统测试和课堂角色扮演，不是正式心理治疗、医疗诊断或紧急救援服务。
 
@@ -21,28 +19,25 @@
 
 1. 使用独立匿名邀请码登录。
 2. 确认实验数据记录告知。
-3. 选择 `Daily Chat` 或 `CBT 数字课程`。
-4. Daily Chat 中学生继续以老人身份进行角色扮演。
-5. CBT 进入 8 课课程目录；目前第 1 课“认知行为三角”可学习，其余 7 课为待接入状态。
-6. 第 1 课依次完成课程导入、心境检查、个人案例四要素、认知行为模型、概念练习、学习目标和课后练习。
-7. 课程可中途返回并恢复进度，完成后可查看或再次学习；课程记录可删除。
+3. 选择 `Daily Chat` 或 `CBT`。
+4. CBT 会话会随机分配一张老年人语境卡。
+5. 学生阅读语境卡后，以老人身份逐轮对话。
+6. 会话可结束、恢复查看或删除。
 
-### 旧 CBT 语境卡兼容
+### CBT 语境卡
 
-旧版 CBT 会话仍可能包含以下主题：
+当前包含：
 
 - `loneliness`
 - `children_relationship`
 - `health_anxiety`
 
-历史兼容最重要的不变量：
+最重要的不变量：
 
 - 语境卡只展示给扮演老人的学生。
 - 语境卡不得拼接到 CBT Agent 的 system prompt、user prompt 或模型请求中。
 - Agent 只能依据学生实际发送的消息生成回复。
 - 数据库必须保存 `scenario_id`、版本和加密后的语境快照，以便复现实验。
-
-新建的网页 CBT 课程不创建语境卡，不把学生答案发送给 Azure OpenAI；课程状态使用 AES-GCM 加密保存在 `agent_state_encrypted`，并保存 `lesson_id` 与 `lesson_version`。
 
 ### 管理员端
 
@@ -67,7 +62,6 @@ webapp/services.py         会话、消息、Agent 调用、审计和导出服�
 webapp/models.py           SQLAlchemy 数据模型
 webapp/security.py         Argon2、会话签名、CSRF、AES-GCM 加解密
 webapp/scenarios.py        只展示给学生的 CBT 语境卡
-webapp/courses.py          8 课目录、第 1 课结构化流程、测验与进度载荷
 webapp/templates/          Jinja2 页面
 webapp/static/             原生 JavaScript 与 CSS
 
@@ -85,32 +79,25 @@ docs/ECS_DEPLOYMENT.md     阿里云 ECS 部署说明
 - `.env.example` 只能包含占位值。
 - 邀请码在数据库中使用 Argon2 哈希保存。
 - 消息正文、语境快照、Trace 和错误详情使用 AES-GCM 加密保存。
-- CBT 课程状态和个人四要素答案使用 AES-GCM 加密保存。
 - 浏览器不得直接调用 Azure OpenAI；所有模型调用必须经过服务端。
 - 模型调用前先持久化用户消息和 pending 审计事件。
 - 成功、失败、超时和安全拦截都必须产生可追踪的 `TurnEvent`。
 - 同一会话需要幂等键和串行处理，避免重复消息或并发模型调用。
-- 数据库保存完整历史；Daily Chat 传给模型最近 12 条，旧版 LLM CBT 传最近 8 条。结构化 CBT 课程不调用模型。
+- 数据库保存完整历史，但传给模型时保持现有上下文窗口：Daily Chat 最近 12 条，CBT 最近 8 条。
 - 应用日志只能记录匿名 participant ID、conversation ID、request ID 和状态，不记录聊天正文。
 
 ## 5. Agent 行为约束
 
 - 保持现有公开接口兼容：`agent.reply(dialogue_history) -> str`。
 - 网页侧丰富结果通过 `reply_turn()` 和 `AgentTurnResult` 提供。
-- 网页结构化 CBT 课程必须保留并验证：
-  - 8 课目录稳定，第 1 课可用，未接入课次不可通过 API 强行开始。
-  - 当前步骤、回答、测验结果和完成状态在数据库重载后保持一致。
-  - 每次课程回答先保存学习者消息和 pending 审计事件，再推进课程状态。
-  - 安全拦截不推进课程步骤。
-  - 课程流程不调用 Azure OpenAI，审计 Trace 使用 `structured_cbt_course`。
-- 修改旧版 LLM CBT 兼容逻辑时必须保留并验证：
+- 修改 LLM CBT 逻辑时必须保留并验证：
   - Safety 优先级最高。
   - 依照 Prompt 逐步推进，材料不足时不得提前给替代看法或行动。
   - 已回答的问题不得换句话重复追问。
   - CBT 技术术语不得直接暴露给老人。
   - 回复保持自然、简短、像耐心晚辈，而不是输出分析报告。
   - Agent 保持无状态；上下文只来自传入的最近 8 条对话。
-- 新增课程时更新 `COURSE_CATALOG`、独立课程版本、流程测试和迁移影响；新增旧语境时仍不得让 Agent 偷看语境。
+- 新增语境时，只能修改学生侧语境数据和展示，不得让 Agent 偷看语境。
 - 不要把本项目描述为医疗产品或让 Agent 作出诊断。
 
 ## 6. 本地开发
@@ -172,7 +159,7 @@ python3 run_experiment.py --mode cbt_support --persona health_anxiety --turns 5 
 .venv/bin/python -m unittest discover tests -v
 ```
 
-当前回归测试覆盖原始 Agent 行为，以及网页的邀请登录、同意、8 课目录、第 1 课完整流程、旧语境隔离、加密课程进度、幂等、失败审计、页面路由、导出与删除。
+当前回归测试覆盖原始 Agent 行为以及网页的邀请登录、同意、语境分配、语境隔离、无状态历史恢复、加密、幂等、失败审计、页面路由、导出与删除。
 
 涉及不同层级时还应执行：
 
@@ -184,10 +171,10 @@ python3 run_experiment.py --mode cbt_support --persona health_anxiety --turns 5 
 
 测试必须特别证明：
 
-- CBT 第 1 课在刷新和重启后保持同一步骤与答案。
-- CBT 课程不调用模型，旧语境卡文本没有进入旧 LLM CBT 模型消息。
+- CBT 语境卡在刷新和重启后保持不变。
+- 语境卡文本没有进入模型消息。
 - Daily Chat 不创建 CBT 语境卡。
-- 旧 LLM CBT 不保存 Agent 状态；新结构化课程只保存加密课程状态。
+- LLM CBT 不保存 Agent 状态，新实例能从数据库历史继续对话。
 - 模型成功、错误和安全拦截都有审计记录。
 - 不同邀请码不能读取彼此会话。
 
