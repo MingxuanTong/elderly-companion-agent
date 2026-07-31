@@ -14,7 +14,7 @@
     <div>
       <p class="eyebrow">NEW CONVERSATION</p>
       <h1>今天想测试哪一种<br>对话方式？</h1>
-      <p class="hero-note">选择模式后将创建一段独立会话。CBT 模式会先随机分配一张角色语境卡。</p>
+      <p class="hero-note">Daily Chat 用于日常陪聊测试；CBT 课程通过八节纯对话课程完成学习。</p>
     </div>
     <div class="mode-grid {% if not consented %}is-locked{% endif %}" id="mode-grid">
       <button class="mode-card daily" data-mode="daily_chat" {% if not consented %}disabled{% endif %}>
@@ -24,23 +24,23 @@
         <small>自然、轻松的日常陪聊</small>
         <span class="mode-arrow">开始对话 →</span>
       </button>
-      <button class="mode-card cbt" data-mode="cbt" {% if not consented %}disabled{% endif %}>
+      <a class="mode-card cbt" href="{{ '/cbt-course' if consented else '#consent-card' }}">
         <span class="mode-index">B</span>
         <span class="mode-icon">思</span>
-        <strong>CBT Agent</strong>
-        <small>根据对话状态逐步推进</small>
-        <span class="mode-arrow">抽取语境 →</span>
-      </button>
+        <strong>CBT 课程</strong>
+        <small>八节课，用聊天完成每一步学习</small>
+        <span class="mode-arrow">浏览课程 →</span>
+      </a>
     </div>
   </div>
 
   <section class="roleplay-brief" aria-labelledby="roleplay-title">
-    <span class="roleplay-icon" aria-hidden="true">扮</span>
+    <span class="roleplay-icon" aria-hidden="true">学</span>
     <div>
-      <p>ROLEPLAY TASK</p>
-      <h2 id="roleplay-title">根据角色信息，模拟老人进行对话</h2>
+      <p>TWO LEARNING MODES</p>
+      <h2 id="roleplay-title">陪聊测试与课程学习，使用方式各不相同</h2>
     </div>
-    <p>本项目主要用于测试面向老年人场景的 CBT 对话平台。你将根据系统提供的信息，模拟老年人的身份和说话方式，与 Agent 展开多轮对话，帮助研究团队观察和评估平台的对话表现。</p>
+    <p>Daily Chat 延续老人角色扮演测试；CBT 课程面向学习者本人，通过文字对话认识想法、情绪与行为。课程不会分配或向模型发送老人语境卡。</p>
   </section>
 
   <section class="cbt-intro" aria-labelledby="cbt-intro-title">
@@ -79,9 +79,9 @@
     {% if conversations %}
     <div class="history-list">
       {% for item in conversations %}
-      <a class="history-row" href="/conversations/{{ item.id }}">
+      <a class="history-row" href="{{ '/cbt-course/conversations/' ~ item.id if item.lesson_id else '/conversations/' ~ item.id }}">
         <span class="history-type {{ item.mode }}">{{ "CBT" if item.mode == "cbt" else "日常" }}</span>
-        <span class="history-main"><strong>{{ item.scenario_id or "自由对话" }}</strong><small>{{ item.started_at.strftime("%Y-%m-%d %H:%M") }}</small></span>
+        <span class="history-main"><strong>{{ ("第 " ~ item.lesson_id.split("-")[-1] ~ " 课") if item.lesson_id else (item.scenario_id or "自由对话") }}</strong><small>{{ item.started_at.strftime("%Y-%m-%d %H:%M") }}</small></span>
         <span class="history-status">{{ item.status }}</span>
         <span class="row-arrow">↗</span>
       </a>

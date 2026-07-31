@@ -84,7 +84,7 @@ DATA_ENCRYPTION_KEY=<urlsafe-base64-encoded-32-byte-key>
 INVITE_CODES=<anonymous-label>:<invite-code>
 ADMIN_PASSWORD=<strong-admin-password>
 CONSENT_VERSION=2026-07-v1
-CBT_AGENT_VERSION=cbt-v1
+CBT_COURSE_AGENT_VERSION=course-v1
 DAILY_CHAT_AGENT_VERSION=daily-chat-v1
 SESSION_HOURS=12
 MAX_MESSAGE_CHARS=2000
@@ -93,6 +93,8 @@ RATE_LIMIT_PER_MINUTE=30
 AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
 AZURE_OPENAI_API_KEY=<secret>
 AZURE_OPENAI_DEPLOYMENT=<deployment>
+# 可选；不设置时课程复用上面的 deployment
+AZURE_OPENAI_COURSE_DEPLOYMENT=<course-deployment>
 AZURE_OPENAI_API_VERSION=2024-12-01-preview
 ```
 
@@ -121,7 +123,7 @@ curl -f https://<deployment-domain>/healthz
 
 ```bash
 .venv/bin/python -m unittest discover tests -v
-.venv/bin/python -m compileall -q agent_runtime.py azure_chat_client.py daily_agent llm_cbt webapp tests
+.venv/bin/python -m compileall -q daily_agent cbt_course webapp tests
 node --check webapp/static/app.js
 ```
 

@@ -3,9 +3,9 @@ from __future__ import annotations
 import urllib.request
 from typing import Callable, Dict, List, Optional
 
-from azure_chat_client import AzureChatCompletionsClient
-from agent_runtime import AgentTurnResult, complete_with_metadata_compat
-from prompts import DAILY_CHAT_SYSTEM_PROMPT
+from daily_agent.agent_runtime import AgentTurnResult, complete_with_metadata_compat
+from daily_agent.azure_chat_client import AzureChatCompletionsClient
+from daily_agent.prompt import DAILY_CHAT_SYSTEM_PROMPT
 
 
 class DailyChatAgent:

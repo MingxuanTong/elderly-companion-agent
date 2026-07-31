@@ -107,33 +107,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }));
   }
 
-  if (page === "scenario") {
-    const shell = document.querySelector(".scenario-shell");
-    const button = document.getElementById("confirm-scenario");
-    document.getElementById("exit-experiment")?.addEventListener("click", async (event) => {
-      const exitButton = event.currentTarget;
-      if (!window.confirm("退出后将永久删除本次会话，确定退出吗？")) return;
-      setBusy(exitButton, true, "正在退出……");
-      try {
-        await api(`/api/conversations/${shell.dataset.conversationId}`, { method: "DELETE" });
-        window.location.href = "/app";
-      } catch (err) {
-        showToast(err.message);
-        setBusy(exitButton, false);
-      }
-    });
-    button.addEventListener("click", async () => {
-      setBusy(button, true, "正在进入角色……");
-      try {
-        await api(`/api/conversations/${shell.dataset.conversationId}/scenario/confirm`, { method: "POST", body: "{}" });
-        window.location.reload();
-      } catch (err) {
-        showToast(err.message);
-        setBusy(button, false);
-      }
-    });
-  }
-
   if (page === "chat") {
     const shell = document.querySelector(".chat-shell");
     const form = document.getElementById("message-form");

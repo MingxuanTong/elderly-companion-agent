@@ -11,3 +11,4 @@ roleplay_chat.db
 *.sqlite3
 .vercel/
 backups/
+test-results/

@@ -1,3 +1,5 @@
+"""Azure OpenAI Chat Completions client for the CBT course."""
+
 from __future__ import annotations
 
 import json
@@ -6,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 
 @dataclass
@@ -68,7 +70,7 @@ class AzureChatCompletionsClient:
         *,
         temperature: Optional[float] = None,
         max_completion_tokens: int = 1200,
-        response_format: Optional[Dict[str, str]] = None,
+        response_format: Optional[Dict[str, Any]] = None,
     ) -> str:
         return self.complete_with_metadata(
             messages,
@@ -83,7 +85,7 @@ class AzureChatCompletionsClient:
         *,
         temperature: Optional[float] = None,
         max_completion_tokens: int = 1200,
-        response_format: Optional[Dict[str, str]] = None,
+        response_format: Optional[Dict[str, Any]] = None,
     ) -> ChatCompletionResult:
         payload = {
             "messages": messages,
