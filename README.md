@@ -1,26 +1,279 @@
 # 老人陪伴 Agent：Daily Chat 与对话式 CBT 课程
 
-这是一个用于课堂研究的对话实验平台。网页目前提供两种入口：Daily Chat 延续老人角色扮演陪聊实验；CBT 课程进入八节纯对话学习流程。
+这是一个用于课堂研究与角色扮演实验的 FastAPI 对话平台，包含两个相互独立的产品入口：
 
-项目不提供正式心理治疗、医疗诊断或紧急救援服务。
+- **Daily Chat**：学生扮演老人，与简短、自然的日常陪聊 Agent 对话。
+- **CBT 课程**：学生以学习者本人身份完成八课纯文字认知行为练习课程。
 
-## 网页实验平台
+> 本项目用于系统测试、课程学习和课堂研究，不提供正式心理治疗、医疗诊断或紧急救援服务。
 
-FastAPI 网页允许学生使用独立匿名邀请码登录，选择 Daily Chat 或 CBT 课程。首页点击 `CBT 课程` 后进入八课目录；第一课“认知行为三角”已开放，其余七课显示待上线。课程中只使用文字对话：用户输入文字或数字，服务端自动推进讲解和下一问，不提供量表按钮、选项、继续按钮或答题卡。
+## 当前状态
 
-课程后端集中在 `cbt_course/`，课程 HTML、CSS 和 JavaScript 位于 `webapp/`，教学图片保留在 `cbt_course/assets/`。`CourseEngine` 唯一决定当前步骤、合法答案和下一问题；`CourseTutorAgent` 通过 Azure OpenAI 理解自由文本、抽取用户原话、判断练习答案并生成一句自然回应，但不能返回或决定下一步骤。数字量表由服务端直接校验；自由文本中的安全类别由课程模型在严格结构化结果中标记。模型只收到当前步骤、本轮输入和该步骤需要的已收集字段，不接收老人角色语境卡。
+| 模块 | 状态 | 说明 |
+| --- | --- | --- |
+| Daily Chat | 可用 | 使用最近 12 条对话生成简短陪聊回复。 |
+| CBT 第 1 课 | 可用 | “认知行为三角”，包含完整对话流程和课后日记。 |
+| CBT 第 2—8 课 | 待上线 | 课程目录已展示，后端流程尚未实现。 |
+| 历史 CBT 角色会话 | 只读 | 仅支持查看、导出和删除，不能继续发送消息。 |
+| 管理员后台 | 可用 | 支持筛选、查看、导出和删除实验记录。 |
 
-第一课依次完成心境评分、具体困扰、情境、想法、相信程度、情绪、情绪强度、行为、纯文本四要素回顾、四题案例练习和课程目标。课程不会生成四栏概念图；情境、想法、情绪和行为会直接写入回复正文。完成后可在同一聊天输入“记录日记”等自然表达，继续保存多条情境、想法、情绪和行为日记。
+## 产品流程
 
-原有 CBT 角色语境会话作为归档数据继续支持查看、导出和删除，但不能再发送消息或生成 Agent 回复；`POST /api/conversations` 也不再创建新的无课次 CBT 会话。
+### 学生端
 
-历史语境快照覆盖独居孤独、子女关系和健康担忧三个主题，继续保存在原会话中以支持实验复现，但不会用于新课程。
+1. 使用独立匿名邀请码登录。
+2. 确认实验数据记录告知。
+3. 选择 Daily Chat 或 CBT 课程。
+4. Daily Chat 会话可结束、再次查看或删除。
+5. CBT 课程自动保存进度，完成后可继续记录课后练习。
 
-网页会加密保存完整消息、课程状态、消息附件、课后日记、历史语境快照、运行标记、模型元数据、耗时、错误和安全事件，并提供管理员查看及 JSON/CSV 导出。课程在模型调用前先保存用户消息和 pending 审计事件；成功、失败与模型安全分类都会留下审计记录。
+学生端入口：
 
-新会话会在创建时冻结 `agent_version` 和 Agent System Prompt 的 SHA-256 指纹。课程 CBT 与 Daily Chat 分别使用 `CBT_COURSE_AGENT_VERSION` 和 `DAILY_CHAT_AGENT_VERSION`。历史 CBT 记录保留创建时已经写入的版本与 Prompt 指纹。后台可以按模式和版本筛选，详情、完整 JSON 和单会话 CSV 会展示版本、课次与 Prompt 指纹。
+- 登录页：`http://127.0.0.1:8000/`
+- 实验首页：`http://127.0.0.1:8000/app`
+- CBT 课程目录：`http://127.0.0.1:8000/cbt-course`
 
-课程公开路由：
+### 管理员端
+
+管理员可以：
+
+- 按参与者、模式、Agent 版本、日期和状态筛选会话。
+- 查看完整消息、课次、Prompt 指纹、模型元数据、耗时、错误和安全事件。
+- 导出单个会话的精简 JSON、完整 JSON 或 CSV。
+- 按模式和 Agent 版本批量导出已结束会话。
+- 删除会话并生成管理员审计日志。
+
+管理员入口：`http://127.0.0.1:8000/admin`
+
+## 核心设计
+
+### Daily Chat
+
+`DailyChatAgent` 保持简单的公开接口：
+
+```python
+from daily_agent import DailyChatAgent
+
+agent = DailyChatAgent()
+reply = agent.reply(
+    [
+        {"role": "elderly", "content": "孩子这周没来看我。"},
+        {"role": "agent", "content": "听起来您心里有些失落。"},
+    ]
+)
+```
+
+处理流程：
+
+```text
+最近 12 条对话
+    -> Daily Chat System Prompt
+    -> Azure OpenAI Chat Completions
+    -> 简短自然回复
+```
+
+网页侧使用 `reply_turn()` 获取回复和模型元数据；外部调用仍可使用 `reply(dialogue_history) -> str`。
+
+### 对话式 CBT 课程
+
+课程使用确定性 Python 状态机推进：
+
+```text
+学习者本轮输入
+    -> 服务端保存用户消息和 pending 审计事件
+    -> CourseTutorAgent 理解当前回答
+    -> CourseEngine 校验结果并决定下一步骤
+    -> 保存回复、加密状态和审计结果
+```
+
+职责边界：
+
+- `CourseEngine` 是当前步骤、合法结果、下一步骤和下一问题的唯一决策层。
+- `CourseTutorAgent` 只判断当前回答、抽取用户原话、生成一句确认回应并标记安全类别。
+- 模型不能返回或决定下一步骤。
+- 数字量表由服务端确定性校验，不交给模型判断。
+- 模型只接收当前步骤、本轮输入和该步骤必要的已收集字段。
+- 课程模型不接收角色语境卡或无关的完整对话历史。
+
+第 1 课依次完成：
+
+1. 上周心境评分。
+2. 选择一件具体困扰。
+3. 梳理情境、想法、情绪和行为。
+4. 记录想法相信程度和情绪强度。
+5. 在回复正文中生成纯文本四要素回顾。
+6. 完成四道概念练习。
+7. 设置课程目标。
+8. 完成后继续记录多条四要素日记。
+
+课程不会生成四栏概念图附件；用户案例会直接写入回复正文。
+
+### 历史 CBT 兼容
+
+旧的 Prompt-only CBT Agent 已删除。已有历史会话仍保留：
+
+- `scenario_id`
+- 语境版本
+- AES-GCM 加密后的语境快照
+- 原始消息与逐轮审计数据
+
+历史记录可以继续查看、导出和删除，但不能创建同类新会话，也不能继续生成回复。历史语境快照不会进入新课程的模型请求。
+
+## 项目结构
+
+```text
+daily_agent/
+  daily_chat_agent.py       Daily Chat 公开接口
+  prompt.py                 Daily Chat Prompt
+  azure_chat_client.py      Azure OpenAI 客户端
+  agent_runtime.py          丰富返回值与兼容层
+
+cbt_course/
+  catalog.py                八课目录和开放状态
+  engine.py                 确定性课程状态机
+  lesson_1.py               第 1 课步骤、规则、消息与附件
+  agent.py                  当前回答的结构化理解器
+  prompt.py                 课程模型 System Prompt
+  services.py               课程持久化、幂等和审计
+  router.py                 课程页面和 API 路由
+  assets/                   课程教学图片
+
+webapp/
+  main.py                   FastAPI 主应用和通用路由
+  services.py               Daily Chat、历史兼容、导出和审计
+  models.py                 SQLAlchemy 数据模型
+  security.py               Argon2、会话签名、CSRF、AES-GCM
+  templates/                Jinja2 页面
+  static/                   原生 JavaScript 和 CSS
+
+migrations/                 Alembic 数据库迁移
+scripts/bootstrap_database.py
+                            部署环境的迁移与邀请码初始化
+tests/                      单元、服务和网页回归测试
+```
+
+## 快速开始
+
+### 环境要求
+
+- Python 3.10 或更高版本。
+- SQLite 用于本地开发，PostgreSQL/Supabase 用于部署。
+- 可访问的 Azure OpenAI Chat Completions deployment。
+
+### 1. 创建环境并安装依赖
+
+macOS / Linux：
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+Windows PowerShell：
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+### 2. 配置本地环境
+
+本地 `.env` 至少应调整为：
+
+```dotenv
+APP_ENV=development
+DATABASE_URL=sqlite:///./roleplay_chat.db
+DATABASE_POOL_MODE=application
+COOKIE_SECURE=false
+```
+
+同时设置：
+
+```dotenv
+APP_SECRET=本地随机长字符串
+DATA_ENCRYPTION_KEY=URL-safe-Base64-encoded-32-byte-key
+INVITE_CODES=student-001:你的测试邀请码
+ADMIN_PASSWORD=你的本地管理员密码
+
+AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com
+AZURE_OPENAI_API_KEY=replace-key
+AZURE_OPENAI_DEPLOYMENT=replace-deployment
+AZURE_OPENAI_COURSE_DEPLOYMENT=
+AZURE_OPENAI_API_VERSION=2024-12-01-preview
+```
+
+`AZURE_OPENAI_COURSE_DEPLOYMENT` 可以留空；留空时课程复用 `AZURE_OPENAI_DEPLOYMENT`。
+
+可以用下面的命令生成 `DATA_ENCRYPTION_KEY`：
+
+```bash
+python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
+
+不要提交本地 `.env`。部署后也不要随意更换 `DATA_ENCRYPTION_KEY`，否则已有加密数据将无法解密。
+
+### 3. 执行迁移并启动网页
+
+macOS / Linux：
+
+```bash
+.venv/bin/alembic upgrade head
+.venv/bin/uvicorn webapp.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Windows PowerShell：
+
+```powershell
+.venv\Scripts\alembic.exe upgrade head
+.venv\Scripts\uvicorn.exe webapp.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+健康检查：`http://127.0.0.1:8000/healthz`
+
+非 Vercel 环境启动时会初始化表结构并同步 `.env` 中的邀请码；正式数据库仍应以 Alembic migration 为准。
+
+## 环境变量
+
+| 变量 | 用途 |
+| --- | --- |
+| `APP_ENV` | `development` 或 `production`。 |
+| `DATABASE_URL` | SQLite 或 PostgreSQL/Supabase 连接字符串。 |
+| `DATABASE_POOL_MODE` | `application` 或 Supabase Transaction Pooler 使用的 `transaction`。 |
+| `APP_SECRET` | 会话签名和本地派生密钥使用的应用密钥。 |
+| `DATA_ENCRYPTION_KEY` | URL-safe Base64 编码的 32 字节 AES-GCM 密钥。 |
+| `INVITE_CODES` | `参与者标签:邀请码` 的逗号分隔列表。 |
+| `ADMIN_PASSWORD` | 管理员后台密码。 |
+| `CONSENT_VERSION` | 当前数据记录告知版本。 |
+| `DAILY_CHAT_AGENT_VERSION` | Daily Chat 实验版本。 |
+| `CBT_COURSE_AGENT_VERSION` | CBT 课程 Agent 实验版本。 |
+| `COOKIE_SECURE` | HTTPS 部署时应为 `true`。 |
+| `SESSION_HOURS` | 登录会话有效期。 |
+| `MAX_MESSAGE_CHARS` | 单条消息长度上限。 |
+| `RATE_LIMIT_PER_MINUTE` | 数据库共享限流阈值。 |
+| `AZURE_OPENAI_*` | Azure endpoint、key、deployment 和 API version。 |
+
+修改 Agent Prompt 或行为逻辑时，应递增对应的 Agent 版本。新会话会冻结 `agent_version` 和 System Prompt 的 SHA-256 指纹，已有会话不会被覆盖。
+
+## 主要 API
+
+### 通用学生 API
+
+```text
+POST   /api/session/invite
+POST   /api/session/logout
+POST   /api/consents
+POST   /api/conversations
+GET    /api/conversations/{conversation_id}
+POST   /api/conversations/{conversation_id}/messages
+POST   /api/conversations/{conversation_id}/end
+DELETE /api/conversations/{conversation_id}
+```
+
+`POST /api/conversations` 只创建 Daily Chat，通用消息接口也只接受 Daily Chat。新的 CBT 会话和消息必须使用课程专用 API；历史 CBT 会话会被拒绝。
+
+### CBT 课程
 
 ```text
 GET  /cbt-course
@@ -30,116 +283,96 @@ GET  /api/cbt-course/conversations/{conversation_id}
 POST /api/cbt-course/conversations/{conversation_id}/messages
 ```
 
-管理员选择一个模式及该模式的 Agent 版本后，可以批量导出该组合下全部已结束会话。完整 JSON 格式保持不变，包含每个会话的消息、语境和逐轮审计数据；精简对话 JSON 中每个会话只包含带主题的对话字段，例如 `history_dialogue_loneliness`、`history_dialogue_children_relationship` 或 `history_dialogue_health_anxiety`，Daily Chat 使用 `history_dialogue_daily_chat`。查询在服务端执行，不受后台列表 200 条显示上限影响，没有消息的会话对应值为 `[]`。
-
-JSON 导出格式：
-
-```json
-[
-  {"role": "elderly", "content": "孩子这周没来看我。"},
-  {"role": "agent", "content": "听起来您心里有些失落。"}
-]
-```
-
-### 本地启动网页
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp .env.example .env
-```
-
-将 `.env` 中的 `APP_ENV` 改为 `development`、`COOKIE_SECURE` 改为 `false`，配置 Azure OpenAI 后执行：
-
-```bash
-.venv/bin/alembic upgrade head
-.venv/bin/uvicorn webapp.main:app --reload
-```
-
-打开 `http://127.0.0.1:8000`。默认模板中的测试邀请码和管理员密码仅适用于本地开发，部署前必须更换。
-
-部署文档：
-
-- [Vercel + Supabase 部署手册](docs/VERCEL_SUPABASE_DEPLOYMENT.md)
-
-## 1. Daily Chat Agent
-
-目录：`daily_agent/`
-
-它读取最近 12 条对话，用日常陪聊 Prompt 调用一次 Azure OpenAI，生成简短、口语化的回复。
+### 管理员导出
 
 ```text
-老人说话
-    -> Daily Chat Prompt
-    -> Azure OpenAI
-    -> 自然陪聊回复
+GET /admin/exports/{conversation_id}.json
+GET /admin/exports/{conversation_id}/full.json
+GET /admin/exports/{conversation_id}.csv
+GET /admin/exports/bulk/ended-dialogues.json
+GET /admin/exports/bulk/ended.json
 ```
 
-## 2. Azure 配置
+所有写请求均经过服务端权限校验；浏览器不会直接调用 Azure OpenAI。
 
-当前 Demo 使用 Azure OpenAI Chat Completions：
+## 数据与安全
 
-```bash
-export AZURE_OPENAI_ENDPOINT="你的 Azure endpoint"
-export AZURE_OPENAI_API_KEY="你的 Azure API key"
-export AZURE_OPENAI_DEPLOYMENT="你的 deployment 名称"
-export AZURE_OPENAI_COURSE_DEPLOYMENT="可选的课程专用 deployment 名称"
-export AZURE_OPENAI_API_VERSION="2024-12-01-preview"
-```
+- 邀请码在数据库中使用 Argon2 哈希保存。
+- 消息、课程状态、附件、课后练习、语境快照、Trace 和错误详情使用 AES-GCM 加密。
+- 模型调用前先保存用户消息和 pending `TurnEvent`。
+- 成功、失败、超时和模型安全分类均保留可追踪审计记录。
+- 同一会话使用幂等键和数据库串行处理，避免重复消息和并发模型调用。
+- 应用日志只记录匿名 participant ID、conversation ID、request ID 和状态，不记录聊天正文。
+- 不同邀请码不能读取彼此的会话。
+- 管理员删除行为会写入审计日志。
 
-`AZURE_OPENAI_COURSE_DEPLOYMENT` 可省略，省略时课程复用 `AZURE_OPENAI_DEPLOYMENT`。真实密钥只应通过环境变量或本地 `.env` 注入，不要提交到 Git。
+课程模型需要支持 Chat Completions 的 `json_schema` 严格结构化输出。后端会再次校验允许的 `outcome`，模型结果不能绕过确定性状态机。
 
-课程部署需要支持 Chat Completions `json_schema` 严格结构化输出；模型输出只用于当前回答的理解和抽取，后端仍会再次校验允许的 `outcome`，并由确定性状态机推进课程。
+## 测试
 
-## 3. 接入真实 Monitor
-
-Monitor 维护同一位老人的 `dialogue_history`，再调用公开接口：
-
-```python
-from daily_agent import DailyChatAgent
-
-agent = DailyChatAgent()
-reply = agent.reply(dialogue_history)
-```
-
-历史格式：
-
-```python
-[
-    {"role": "elderly", "content": "孩子这周没来看我。"},
-    {"role": "agent", "content": "……"},
-]
-```
-
-网页数据库保存完整 Daily Chat 历史，但 Agent 只取最近 12 条发送给模型。
-
-## 4. 主要文件
-
-| 文件 | 作用 |
-| --- | --- |
-| `daily_agent/daily_chat_agent.py` | 日常陪聊 baseline。 |
-| `daily_agent/prompt.py` | Daily Chat Prompt 与版本元数据。 |
-| `daily_agent/azure_chat_client.py` | Daily Chat 的 Azure OpenAI 客户端。 |
-| `daily_agent/agent_runtime.py` | Daily Chat 返回值和模型元数据兼容层。 |
-| `cbt_course/` | 纯 Python 课程后端与课程内容图片。 |
-| `cbt_course/engine.py` | 课程步骤、分支校验和下一问的唯一决策层。 |
-| `cbt_course/agent.py` | Azure OpenAI 严格结构化课程理解器。 |
-| `cbt_course/azure_chat_client.py` | CBT 课程的 Azure OpenAI 客户端。 |
-| `webapp/templates/cbt_course/` | CBT 课程 Jinja2 页面。 |
-| `webapp/static/cbt_course/` | CBT 课程 CSS 和 JavaScript。 |
-| `webapp/services.py` | 网页会话、Agent 调用、审计和导出。 |
-
-## 5. 测试
+完整回归测试：
 
 ```bash
 .venv/bin/python -m unittest discover tests -v
 ```
 
-测试覆盖 Daily Chat、历史 CBT 只读兼容、课程完整流程、课程模型结构约束、附件恢复、多条课后日记、模型元数据、幂等、失败审计、页面路由、导出与删除。浏览器冒烟测试入口为 `tests/playwright_course_smoke.py`。
+Windows：
 
-## 6. 当前限制
+```powershell
+.venv\Scripts\python.exe -m unittest discover tests -v
+```
 
-- 没有 Mode Router，网页模式由学生明确选择。
-- 旧的 Prompt-only CBT Agent 已移除；历史角色扮演 CBT 记录只读保留。
-- 当前仅第一课开放，第二至第八课只有目录占位。
-- 没有长期跨 session Memory、ASR 或 TTS。
+附加检查：
+
+```bash
+.venv/bin/python -m compileall -q daily_agent cbt_course webapp tests
+node --check webapp/static/app.js
+node --check webapp/static/cbt_course/course.js
+```
+
+测试覆盖：
+
+- Daily Chat 包导出、公开接口和网页集成。
+- 历史 CBT 记录的查看、导出和只读限制。
+- 第 1 课完整流程、自由文本判断和数字量表校验。
+- 课程状态刷新恢复、完成重开和多条课后日记。
+- 模型上下文最小化及角色语境隔离。
+- 加密、幂等、失败审计、安全分类和参与者隔离。
+- 管理员详情、JSON/CSV 导出和删除。
+- Vercel/Supabase 数据库连接配置。
+
+浏览器冒烟脚本位于 `tests/playwright_course_smoke.py`，用于检查桌面端和移动端课程页面、无横向溢出、教学图片和纯文字交互。
+
+## 部署
+
+当前部署目标为 Vercel + Supabase：
+
+- 根目录 `app.py` 是 Vercel ASGI 入口。
+- `vercel.json` 将单次 Function 最长执行时间设置为 90 秒。
+- Vercel 冷启动不会执行建表或邀请码初始化。
+- 部署前必须单独运行 Alembic migration 和 `scripts.bootstrap_database`。
+
+完整步骤参见：
+
+- [Vercel + Supabase 部署手册](docs/VERCEL_SUPABASE_DEPLOYMENT.md)
+
+## 开发下一课
+
+课程目录已经包含八课，但当前 `CourseEngine` 和课程初始化逻辑仍针对 Lesson 1。开发 Lesson 2 时不能只把目录中的 `available` 改为 `True`，还需要：
+
+1. 定义 Lesson 2 的目标、步骤、合法结果、重试文案和课后练习。
+2. 新增 Lesson 2 内容模块和教学资源。
+3. 将课程状态机和初始化服务改为按 `lesson_id` 加载课程定义。
+4. 保证下一步骤仍只能由 `CourseEngine` 决定。
+5. 添加完整流程、恢复、审计、权限和模型上下文测试。
+6. 更新 Agent 版本、README 和部署配置。
+
+现有 `lesson_id`、`lesson_version`、加密 JSON 状态和课后练习表可以继续复用；没有新增关系型字段时通常不需要数据库迁移。
+
+## 当前限制
+
+- 网页模式由学生明确选择，没有自动 Mode Router。
+- 当前仅第 1 课开放，第 2—8 课只有目录占位。
+- 没有长期跨 session Memory。
+- 没有 ASR 或 TTS。
+- 历史 Prompt-only CBT 会话仅保留兼容读取能力。
