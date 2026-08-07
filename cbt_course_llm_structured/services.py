@@ -146,8 +146,6 @@ def process_course_turn(
 ) -> dict[str, Any]:
     if conversation.agent_version != AGENT_VERSION:
         raise ValueError("该课程记录由其他实现创建，仅支持查看。")
-    if conversation.status != "active":
-        raise ValueError("本课已经完成，仅支持查看。")
     existing = db.scalar(
         select(TurnEvent).where(
             TurnEvent.conversation_id == conversation.id,
@@ -156,6 +154,8 @@ def process_course_turn(
     )
     if existing:
         return _deduplicated_response(db, conversation, existing)
+    if conversation.status != "active":
+        raise ValueError("本课已经完成，仅支持查看。")
 
     request_token = str(uuid.uuid4())
     stale_before = datetime.now(timezone.utc) - timedelta(minutes=2)

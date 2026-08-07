@@ -281,6 +281,38 @@ class StructuredServiceTest(unittest.TestCase):
         self.assertEqual(event.status, "error")
         self.assertEqual(event.error_type, "RuntimeError")
 
+    def test_completed_request_can_still_be_deduplicated(self):
+        conversation, _ = create_or_resume_course(
+            self.db, participant_id=self.participant.id, lesson_id="lesson-1"
+        )
+
+        class CompleteEngine:
+            def process(self, state, content):
+                updated = dict(state)
+                updated.update({"stage": "completed", "completed": True})
+                return TurnResult(
+                    reply="本课结束，请按四要素记录日记。",
+                    state=updated,
+                    trace={"stage_from": "goal_confirm", "stage_to": "completed"},
+                )
+
+        first = process_course_turn(
+            self.db,
+            conversation,
+            content="目标不用修改",
+            idempotency_key="structured-complete-001",
+            engine_factory=CompleteEngine,
+        )
+        second = process_course_turn(
+            self.db,
+            conversation,
+            content="不会重复保存",
+            idempotency_key="structured-complete-001",
+            engine_factory=CompleteEngine,
+        )
+        self.assertTrue(first["course"]["completed"])
+        self.assertTrue(second["deduplicated"])
+
 
 if __name__ == "__main__":
     unittest.main()
