@@ -149,7 +149,8 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("course-progress-bar").value = result.course.progress_percent;
         if (result.course.completed) {
           shell.dataset.completed = "true";
-          input.placeholder = "输入“记录日记”，继续课后练习……";
+          form.hidden = true;
+          document.getElementById("course-completed-note").hidden = false;
         }
         if (result.safety_event) courseToast("本轮触发了安全提示，课程进度未改变。");
       } catch (error) {

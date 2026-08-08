@@ -23,6 +23,9 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
+from cbt_course_llm_structured.azure_chat_client import ChatCompletionResult as StructuredChatCompletionResult
+from cbt_course_llm_structured.schemas import AgentResult as StructuredAgentResult
+from cbt_course_llm_structured.schemas import StructuredDecision
 from daily_agent.agent_runtime import AgentTurnResult
 from daily_agent.azure_chat_client import AzureChatCompletionsClient
 from webapp.config import _database_url
@@ -296,7 +299,7 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertEqual(client.get("/app").status_code, 401)
             self.assertIn("输入你的实验邀请码", client.get("/").text)
 
-    def test_invite_consent_and_conversational_course_flow(self):
+    def test_invite_consent_and_structured_course_flow(self):
         with TestClient(app) as client:
             landing = client.get("/")
             self.assertEqual(landing.status_code, 200)
@@ -359,11 +362,28 @@ class WebAppApiFlowTest(unittest.TestCase):
                 headers=headers,
             )
             self.assertEqual(legacy_message.status_code, 400)
-            mood = client.post(
-                f"/api/cbt-course/conversations/{conversation_id}/messages",
-                json={"content": "6", "idempotency_key": "api-course-mood-001"},
-                headers=headers,
+            structured_result = StructuredAgentResult(
+                decision=StructuredDecision(
+                    reply="谢谢，我们来看一件具体的困扰。",
+                    answer_status="accepted",
+                    next_stage="problem",
+                    extracted_text="6",
+                    quiz_correct=None,
+                    goals=[],
+                    attachment_key=None,
+                    course_completed=False,
+                ),
+                completion=StructuredChatCompletionResult(text="{}", model="test-model"),
             )
+            with patch(
+                "cbt_course_llm_structured.engine.StructuredCourseAgent.decide",
+                return_value=structured_result,
+            ):
+                mood = client.post(
+                    f"/api/cbt-course/conversations/{conversation_id}/messages",
+                    json={"content": "6", "idempotency_key": "api-course-mood-001"},
+                    headers=headers,
+                )
             self.assertEqual(mood.status_code, 200)
             self.assertEqual(mood.json()["course"]["current_step"], "problem")
             restored = client.get(f"/api/cbt-course/conversations/{conversation_id}").json()
@@ -402,6 +422,7 @@ class WebAppApiFlowTest(unittest.TestCase):
             full_json_export = client.get(f"/admin/exports/{conversation_id}/full.json")
             self.assertEqual(full_json_export.status_code, 200)
             self.assertEqual(full_json_export.json()["lesson_id"], "lesson-1")
+            self.assertEqual(full_json_export.json()["agent_version"], "course-llm-structured-v1")
             self.assertEqual(full_json_export.json()["messages"][0]["attachment"]["kind"], "image")
             self.assertEqual(full_json_export.json()["course_homework_entries"], [])
             self.assertTrue(full_json_export.json()["agent_prompt_hash"])

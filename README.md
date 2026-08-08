@@ -12,7 +12,7 @@
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
 | Daily Chat | 可用 | 使用最近 12 条对话生成简短陪聊回复。 |
-| CBT 第 1 课 | 可用 | “认知行为三角”，包含完整对话流程和课后日记。 |
+| CBT 第 1 课 | 可用 | “认知行为三角”，使用严格结构化 LLM 输出推进完整对话流程。 |
 | CBT 第 2—8 课 | 待上线 | 课程目录已展示，后端流程尚未实现。 |
 | 历史 CBT 角色会话 | 只读 | 仅支持查看、导出和删除，不能继续发送消息。 |
 | 管理员后台 | 可用 | 支持筛选、查看、导出和删除实验记录。 |
@@ -25,7 +25,7 @@
 2. 确认实验数据记录告知。
 3. 选择 Daily Chat 或 CBT 课程。
 4. Daily Chat 会话可结束、再次查看或删除。
-5. CBT 课程自动保存进度，完成后可继续记录课后练习。
+5. CBT 课程自动保存进度，完成后可查看记录或重新学习。
 
 学生端入口：
 
@@ -76,21 +76,21 @@ reply = agent.reply(
 
 ### 对话式 CBT 课程
 
-课程使用确定性 Python 状态机推进：
+课程使用结构化 LLM 决策与服务端严格校验共同推进：
 
 ```text
 学习者本轮输入
     -> 服务端保存用户消息和 pending 审计事件
-    -> CourseTutorAgent 理解当前回答
-    -> CourseEngine 校验结果并决定下一步骤
+    -> StructuredCourseAgent 返回严格 JSON 决策
+    -> StructuredCourseEngine 校验阶段白名单、完成标记和附件
     -> 保存回复、加密状态和审计结果
 ```
 
 职责边界：
 
-- `CourseEngine` 是当前步骤、合法结果、下一步骤和下一问题的唯一决策层。
-- `CourseTutorAgent` 只判断当前回答、抽取用户原话、生成一句确认回应并标记安全类别。
-- 模型不能返回或决定下一步骤。
+- `StructuredCourseAgent` 理解当前回答，并在服务端提供的候选阶段中返回下一阶段。
+- `StructuredCourseEngine` 严格校验阶段转换、完成标记、附件和概念练习结果；非法结构化结果不会改变进度。
+- 模型不能跳出当前阶段的服务端白名单，也不能绕过数字量表等确定性规则。
 - 数字量表由服务端确定性校验，不交给模型判断。
 - 模型只接收当前步骤、本轮输入和该步骤必要的已收集字段。
 - 课程模型不接收角色语境卡或无关的完整对话历史。
@@ -104,7 +104,7 @@ reply = agent.reply(
 5. 在回复正文中生成纯文本四要素回顾。
 6. 完成四道概念练习。
 7. 设置课程目标。
-8. 完成后继续记录多条四要素日记。
+8. 确认课程目标并完成本课。
 
 课程不会生成四栏概念图附件；用户案例会直接写入回复正文。
 
@@ -129,14 +129,17 @@ daily_agent/
   agent_runtime.py          丰富返回值与兼容层
 
 cbt_course/
-  catalog.py                八课目录和开放状态
-  engine.py                 确定性课程状态机
-  lesson_1.py               第 1 课步骤、规则、消息与附件
-  agent.py                  当前回答的结构化理解器
-  prompt.py                 课程模型 System Prompt
-  services.py               课程持久化、幂等和审计
-  router.py                 课程页面和 API 路由
+  ...                       旧确定性课程实现，保留用于历史兼容与对照
   assets/                   课程教学图片
+
+cbt_course_llm_structured/
+  catalog.py                八课目录和开放状态
+  engine.py                 结构化决策校验与状态推进
+  lesson_1.py               第 1 课阶段、转换白名单与附件
+  agent.py                  严格 JSON Schema 课程决策器
+  prompt.py                 结构化课程 System Prompt
+  services.py               课程持久化、幂等和审计
+  router.py                 当前课程页面和 API 路由
 
 webapp/
   main.py                   FastAPI 主应用和通用路由
@@ -325,7 +328,7 @@ Windows：
 附加检查：
 
 ```bash
-.venv/bin/python -m compileall -q daily_agent cbt_course webapp tests
+.venv/bin/python -m compileall -q daily_agent cbt_course cbt_course_llm_structured webapp tests
 node --check webapp/static/app.js
 node --check webapp/static/cbt_course/course.js
 ```
@@ -335,7 +338,7 @@ node --check webapp/static/cbt_course/course.js
 - Daily Chat 包导出、公开接口和网页集成。
 - 历史 CBT 记录的查看、导出和只读限制。
 - 第 1 课完整流程、自由文本判断和数字量表校验。
-- 课程状态刷新恢复、完成重开和多条课后日记。
+- 结构化课程状态刷新恢复、完成后重开，以及旧课程课后日记兼容。
 - 模型上下文最小化及角色语境隔离。
 - 加密、幂等、失败审计、安全分类和参与者隔离。
 - 管理员详情、JSON/CSV 导出和删除。
@@ -358,16 +361,16 @@ node --check webapp/static/cbt_course/course.js
 
 ## 开发下一课
 
-课程目录已经包含八课，但当前 `CourseEngine` 和课程初始化逻辑仍针对 Lesson 1。开发 Lesson 2 时不能只把目录中的 `available` 改为 `True`，还需要：
+课程目录已经包含八课，但当前 `StructuredCourseEngine` 和课程初始化逻辑仍针对 Lesson 1。开发 Lesson 2 时不能只把目录中的 `available` 改为 `True`，还需要：
 
 1. 定义 Lesson 2 的目标、步骤、合法结果、重试文案和课后练习。
 2. 新增 Lesson 2 内容模块和教学资源。
 3. 将课程状态机和初始化服务改为按 `lesson_id` 加载课程定义。
-4. 保证下一步骤仍只能由 `CourseEngine` 决定。
+4. 为每个阶段定义服务端转换白名单，并严格校验模型返回的下一阶段。
 5. 添加完整流程、恢复、审计、权限和模型上下文测试。
 6. 更新 Agent 版本、README 和部署配置。
 
-现有 `lesson_id`、`lesson_version`、加密 JSON 状态和课后练习表可以继续复用；没有新增关系型字段时通常不需要数据库迁移。
+现有 `lesson_id`、`lesson_version` 和加密 JSON 状态可以继续复用；旧课程课后练习表继续保留用于历史兼容。没有新增关系型字段时通常不需要数据库迁移。
 
 ## 当前限制
 

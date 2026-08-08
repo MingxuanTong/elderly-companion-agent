@@ -69,7 +69,7 @@
         {% for item in conversations %}
         <a href="/cbt-course/conversations/{{ item.id }}">
           <span>第 {{ item.lesson_id.split("-")[-1] }} 课</span>
-          <strong>{{ "继续学习" if item.status == "active" else "查看课程与记录日记" }}</strong>
+          <strong>{{ "继续学习" if item.status == "active" else "查看课程记录" }}</strong>
           <small>{{ item.started_at.strftime("%Y-%m-%d %H:%M") }} · {{ item.status }}</small>
         </a>
         {% endfor %}

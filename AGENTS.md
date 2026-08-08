@@ -7,7 +7,7 @@
 这是一个用于课堂研究的“老人陪伴 Agent”实验项目，包含两种产品入口：
 
 - `DailyChatAgent`：自然、简短的日常陪聊 baseline。
-- `cbt_course`：八节纯对话 CBT 学习课程，由确定性 Python 状态机推进，模型只负责理解当前回答。
+- `cbt_course_llm_structured`：八节纯对话 CBT 学习课程。模型通过严格结构化输出理解回答并在服务端给定的白名单内提出下一阶段，服务端负责确定性校验、持久化和审计。
 
 项目是 FastAPI 网页实验平台。学生通过匿名邀请码登录，扮演老年人与 Agent 对话；研究人员在管理员后台查看并导出实验数据。
 
@@ -24,7 +24,7 @@
 3. 选择 `Daily Chat` 或 `CBT 课程`。
 4. Daily Chat 由学生扮演老人进行陪聊实验。
 5. CBT 进入八课目录，以学习者本人身份通过文字对话完成课程。
-6. Daily Chat 可结束、恢复查看或删除；课程自动保存进度，完成后可继续记录课后日记。
+6. Daily Chat 可结束、恢复查看或删除；课程自动保存进度，完成后可查看记录或重新学习。
 
 ### 历史 CBT 语境数据
 
@@ -52,7 +52,8 @@
 
 ```text
 daily_agent/               Daily Chat Agent、Prompt 与版本元数据
-cbt_course/                纯 Python 课程后端与课程内容图片
+cbt_course/                旧确定性课程实现，仅保留代码与历史兼容
+cbt_course_llm_structured/ 当前结构化 LLM 课程后端
 
 webapp/main.py             FastAPI 页面与 API 路由
 webapp/services.py         会话、消息、Agent 调用、审计和导出服务
@@ -84,9 +85,9 @@ tests/                     Agent 与网页测试
 - Daily Chat 保持公开接口兼容：`agent.reply(dialogue_history) -> str`。
 - Daily Chat 网页侧丰富结果通过 `reply_turn()` 和 `AgentTurnResult` 提供。
 - 修改 CBT 课程逻辑时必须保留并验证：
-  - `CourseEngine` 是当前步骤、合法结果、下一步骤和下一问题的唯一决策层。
-  - `CourseTutorAgent` 只能理解当前回答、抽取用户原话、生成一句确认回应和标记模型安全类别。
-  - 模型不得返回或决定下一步骤。
+  - `StructuredCourseEngine` 是阶段白名单、合法转换和结构化结果校验的最终控制层。
+  - `StructuredCourseAgent` 只能在当前阶段允许的候选中返回下一阶段，并同时返回当前回答的结构化理解。
+  - 模型返回的阶段、完成标记、附件和练习判定必须经服务端严格校验，不能绕过课程转换规则。
   - 数字量表由服务端确定性校验。
   - 用户的情境、想法、情绪和行为回顾以回复正文中的纯文本输出，不生成概念图附件。
   - 课程模型不得接收角色语境卡或无关的完整对话历史。
@@ -150,7 +151,7 @@ COOKIE_SECURE=false
 
 涉及不同层级时还应执行：
 
-- Python 语法：`.venv/bin/python -m compileall -q daily_agent cbt_course webapp tests`
+- Python 语法：`.venv/bin/python -m compileall -q daily_agent cbt_course cbt_course_llm_structured webapp tests`
 - JavaScript 语法：`node --check webapp/static/app.js`
 - 迁移：在临时空数据库执行 `alembic upgrade head`。
 - 页面：检查 `/healthz`、登录页、CBT 课程目录、课程对话页和管理员详情页。
