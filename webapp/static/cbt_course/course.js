@@ -149,7 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("course-progress-bar").value = result.course.progress_percent;
         if (result.course.completed) {
           shell.dataset.completed = "true";
-          input.placeholder = "输入“记录日记”，继续课后练习……";
+          input.placeholder = "本课已完成，可返回课程目录查看记录。";
         }
         if (result.safety_event) courseToast("本轮触发了安全提示，课程进度未改变。");
       } catch (error) {
@@ -157,9 +157,11 @@ document.addEventListener("DOMContentLoaded", () => {
         pending.classList.remove("pending");
         pending.classList.add("error");
       } finally {
-        input.disabled = false;
-        input.focus();
+        const completed = shell.dataset.completed === "true";
+        input.disabled = completed;
         setCourseBusy(button, false);
+        button.disabled = completed;
+        if (!completed) input.focus();
       }
     });
   }

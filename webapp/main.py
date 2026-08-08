@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from cbt_course.router import register_course_routes
+from cbt_course_llm_freeform.router import register_course_routes
 from webapp.config import settings
 from webapp.database import SessionLocal, init_database
 from webapp.models import Conversation, Participant

@@ -296,7 +296,7 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertEqual(client.get("/app").status_code, 401)
             self.assertIn("输入你的实验邀请码", client.get("/").text)
 
-    def test_invite_consent_and_conversational_course_flow(self):
+    def test_invite_consent_and_freeform_course_flow(self):
         with TestClient(app) as client:
             landing = client.get("/")
             self.assertEqual(landing.status_code, 200)
@@ -351,7 +351,7 @@ class WebAppApiFlowTest(unittest.TestCase):
 
             initial_payload = client.get(f"/api/cbt-course/conversations/{conversation_id}")
             self.assertEqual(initial_payload.status_code, 200)
-            self.assertEqual(initial_payload.json()["course"]["current_step"], "mood")
+            self.assertEqual(initial_payload.json()["course"]["current_step"], "freeform")
             self.assertEqual(initial_payload.json()["messages"][0]["attachment"]["kind"], "image")
             legacy_message = client.post(
                 f"/api/conversations/{conversation_id}/messages",
@@ -359,16 +359,24 @@ class WebAppApiFlowTest(unittest.TestCase):
                 headers=headers,
             )
             self.assertEqual(legacy_message.status_code, 400)
-            mood = client.post(
-                f"/api/cbt-course/conversations/{conversation_id}/messages",
-                json={"content": "6", "idempotency_key": "api-course-mood-001"},
-                headers=headers,
-            )
+            class FakeFreeformAgent:
+                def reply(self, history):
+                    return SimpleNamespace(
+                        reply="谢谢你告诉我。最近发生过哪一件让你困扰的事？",
+                        completion=None,
+                    )
+
+            with patch("cbt_course_llm_freeform.runtime.FreeformCourseAgent", FakeFreeformAgent):
+                mood = client.post(
+                    f"/api/cbt-course/conversations/{conversation_id}/messages",
+                    json={"content": "我觉得上周大概六分", "idempotency_key": "api-course-mood-001"},
+                    headers=headers,
+                )
             self.assertEqual(mood.status_code, 200)
-            self.assertEqual(mood.json()["course"]["current_step"], "problem")
+            self.assertEqual(mood.json()["course"]["current_step"], "freeform")
             restored = client.get(f"/api/cbt-course/conversations/{conversation_id}").json()
             self.assertEqual(len(restored["messages"]), 3)
-            self.assertEqual(restored["course"]["current_step"], "problem")
+            self.assertEqual(restored["course"]["current_step"], "freeform")
             redirected = client.get(f"/conversations/{conversation_id}")
             self.assertEqual(redirected.status_code, 200)
             self.assertIn("/cbt-course/conversations/", str(redirected.url))

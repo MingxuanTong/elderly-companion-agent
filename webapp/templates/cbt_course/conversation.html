@@ -63,13 +63,14 @@
         id="course-message-input"
         maxlength="2000"
         rows="3"
-        placeholder="{{ '输入“记录日记”，继续课后练习……' if conversation.course.completed else '像聊天一样写下你的回答……' }}"
+        placeholder="{{ '本课已完成，可返回课程目录查看记录。' if conversation.course.completed else '像聊天一样写下你的回答……' }}"
+        {% if conversation.course.completed %}disabled{% endif %}
         required
       ></textarea>
       <div class="conversation-composer-meta">
         <span><i></i>回答与进度将加密保存</span>
         <span id="course-char-count">0 / 2000</span>
-        <button class="conversation-send" type="submit">发送 <b>↗</b></button>
+        <button class="conversation-send" type="submit" {% if conversation.course.completed %}disabled{% endif %}>发送 <b>↗</b></button>
       </div>
     </form>
   </main>

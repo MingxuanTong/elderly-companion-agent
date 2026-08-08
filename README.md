@@ -12,7 +12,7 @@
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
 | Daily Chat | 可用 | 使用最近 12 条对话生成简短陪聊回复。 |
-| CBT 第 1 课 | 可用 | “认知行为三角”，包含完整对话流程和课后日记。 |
+| CBT 第 1 课 | 可用（freeform 实验） | 由 LLM 根据本课完整对话历史自由引导，服务端处理持久化和完成标记。 |
 | CBT 第 2—8 课 | 待上线 | 课程目录已展示，后端流程尚未实现。 |
 | 历史 CBT 角色会话 | 只读 | 仅支持查看、导出和删除，不能继续发送消息。 |
 | 管理员后台 | 可用 | 支持筛选、查看、导出和删除实验记录。 |
@@ -25,7 +25,7 @@
 2. 确认实验数据记录告知。
 3. 选择 Daily Chat 或 CBT 课程。
 4. Daily Chat 会话可结束、再次查看或删除。
-5. CBT 课程自动保存进度，完成后可继续记录课后练习。
+5. CBT 课程自动保存进度；当 freeform 模型标记本课完成后，记录转为只读。
 
 学生端入口：
 
@@ -76,24 +76,23 @@ reply = agent.reply(
 
 ### 对话式 CBT 课程
 
-课程使用确定性 Python 状态机推进：
+当前分支的 FastAPI 默认加载 `cbt_course_llm_freeform`。第 1 课由 LLM 根据完整的本课对话历史自由引导：
 
 ```text
 学习者本轮输入
     -> 服务端保存用户消息和 pending 审计事件
-    -> CourseTutorAgent 理解当前回答
-    -> CourseEngine 校验结果并决定下一步骤
-    -> 保存回复、加密状态和审计结果
+    -> FreeformCourseAgent 接收本课完整对话历史
+    -> LLM 自由回复并选择附件或课程完成标记
+    -> 服务端移除控制标记，保存回复、加密状态和审计结果
 ```
 
 职责边界：
 
-- `CourseEngine` 是当前步骤、合法结果、下一步骤和下一问题的唯一决策层。
-- `CourseTutorAgent` 只判断当前回答、抽取用户原话、生成一句确认回应并标记安全类别。
-- 模型不能返回或决定下一步骤。
-- 数字量表由服务端确定性校验，不交给模型判断。
-- 模型只接收当前步骤、本轮输入和该步骤必要的已收集字段。
-- 课程模型不接收角色语境卡或无关的完整对话历史。
+- `FreeformCourseAgent` 负责回应、追问、课程推进和完成时机。
+- `FreeformCourseRuntime` 只解析附件白名单和课程完成标记。
+- 学习者可以用“三分”或“我觉得大概三分”等自然语言回答量表，服务端不强制转为阿拉伯数字。
+- 课程模型接收本课完整对话历史，但不接收角色语境卡。
+- 原有确定性 `cbt_course` 保留在仓库中，但当前 FastAPI 不加载它的路由。
 
 第 1 课依次完成：
 
@@ -104,7 +103,7 @@ reply = agent.reply(
 5. 在回复正文中生成纯文本四要素回顾。
 6. 完成四道概念练习。
 7. 设置课程目标。
-8. 完成后继续记录多条四要素日记。
+8. 布置四要素日记作业并结束本课，会话随后转为只读。
 
 课程不会生成四栏概念图附件；用户案例会直接写入回复正文。
 
@@ -129,14 +128,15 @@ daily_agent/
   agent_runtime.py          丰富返回值与兼容层
 
 cbt_course/
-  catalog.py                八课目录和开放状态
-  engine.py                 确定性课程状态机
-  lesson_1.py               第 1 课步骤、规则、消息与附件
-  agent.py                  当前回答的结构化理解器
-  prompt.py                 课程模型 System Prompt
-  services.py               课程持久化、幂等和审计
-  router.py                 课程页面和 API 路由
+  ...                       原有确定性课程实现（当前不加载）
   assets/                   课程教学图片
+
+cbt_course_llm_freeform/
+  runtime.py                自由课程运行时与控制标记解析
+  agent.py                  基于本课完整历史生成自由回复
+  prompt.py                 第 1 课蓝图与 System Prompt
+  services.py               课程持久化、幂等和审计
+  router.py                 当前 FastAPI 加载的课程页面和 API
 
 webapp/
   main.py                   FastAPI 主应用和通用路由
@@ -300,13 +300,13 @@ GET /admin/exports/bulk/ended.json
 - 邀请码在数据库中使用 Argon2 哈希保存。
 - 消息、课程状态、附件、课后练习、语境快照、Trace 和错误详情使用 AES-GCM 加密。
 - 模型调用前先保存用户消息和 pending `TurnEvent`。
-- 成功、失败、超时和模型安全分类均保留可追踪审计记录。
+- 成功、失败和超时均保留可追踪审计记录。当前 freeform 实验尚未输出结构化安全分类。
 - 同一会话使用幂等键和数据库串行处理，避免重复消息和并发模型调用。
 - 应用日志只记录匿名 participant ID、conversation ID、request ID 和状态，不记录聊天正文。
 - 不同邀请码不能读取彼此的会话。
 - 管理员删除行为会写入审计日志。
 
-课程模型需要支持 Chat Completions 的 `json_schema` 严格结构化输出。后端会再次校验允许的 `outcome`，模型结果不能绕过确定性状态机。
+当前 freeform 课程使用普通 Chat Completions 文本输出，不要求 `json_schema`。服务端只接受白名单内的附件标记和固定的课程完成标记。
 
 ## 测试
 
@@ -314,18 +314,20 @@ GET /admin/exports/bulk/ended.json
 
 ```bash
 .venv/bin/python -m unittest discover tests -v
+.venv/bin/python -m unittest discover cbt_course_llm_freeform/tests -v
 ```
 
 Windows：
 
 ```powershell
 .venv\Scripts\python.exe -m unittest discover tests -v
+.venv\Scripts\python.exe -m unittest discover cbt_course_llm_freeform\tests -v
 ```
 
 附加检查：
 
 ```bash
-.venv/bin/python -m compileall -q daily_agent cbt_course webapp tests
+.venv/bin/python -m compileall -q daily_agent cbt_course cbt_course_llm_freeform webapp tests
 node --check webapp/static/app.js
 node --check webapp/static/cbt_course/course.js
 ```
@@ -334,10 +336,10 @@ node --check webapp/static/cbt_course/course.js
 
 - Daily Chat 包导出、公开接口和网页集成。
 - 历史 CBT 记录的查看、导出和只读限制。
-- 第 1 课完整流程、自由文本判断和数字量表校验。
-- 课程状态刷新恢复、完成重开和多条课后日记。
-- 模型上下文最小化及角色语境隔离。
-- 加密、幂等、失败审计、安全分类和参与者隔离。
+- freeform 第 1 课的完整历史输入、控制标记白名单和完成处理。
+- 课程状态刷新恢复、幂等、失败审计和完成后只读。
+- 本课完整对话历史传递及角色语境隔离。
+- 加密、幂等、失败审计和参与者隔离；原确定性实现的测试仍覆盖安全分类。
 - 管理员详情、JSON/CSV 导出和删除。
 - Vercel/Supabase 数据库连接配置。
 
@@ -358,12 +360,12 @@ node --check webapp/static/cbt_course/course.js
 
 ## 开发下一课
 
-课程目录已经包含八课，但当前 `CourseEngine` 和课程初始化逻辑仍针对 Lesson 1。开发 Lesson 2 时不能只把目录中的 `available` 改为 `True`，还需要：
+课程目录已经包含八课，但当前 freeform Prompt、初始消息和课程版本仍针对 Lesson 1。开发 Lesson 2 时不能只把目录中的 `available` 改为 `True`，还需要：
 
-1. 定义 Lesson 2 的目标、步骤、合法结果、重试文案和课后练习。
+1. 定义 Lesson 2 的课程蓝图、初始消息、附件和完成条件。
 2. 新增 Lesson 2 内容模块和教学资源。
-3. 将课程状态机和初始化服务改为按 `lesson_id` 加载课程定义。
-4. 保证下一步骤仍只能由 `CourseEngine` 决定。
+3. 将 freeform Prompt、初始化服务和版本元数据改为按 `lesson_id` 加载。
+4. 继续限制服务端只解析白名单控制标记，不执行模型生成的其他指令。
 5. 添加完整流程、恢复、审计、权限和模型上下文测试。
 6. 更新 Agent 版本、README 和部署配置。
 
