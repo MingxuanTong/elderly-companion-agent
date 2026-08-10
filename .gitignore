@@ -12,3 +12,5 @@ roleplay_chat.db
 .vercel/
 backups/
 test-results/
+logs/
+docs/
