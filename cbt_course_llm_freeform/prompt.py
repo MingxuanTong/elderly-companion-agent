@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from cbt_course_llm_freeform.catalog import LESSON_1_ID, LESSON_2_ID
+from cbt_course_llm_freeform.lesson_2 import SYSTEM_PROMPT as LESSON_2_SYSTEM_PROMPT
+
 
 FREEFORM_SYSTEM_PROMPT = """
 你是中文“认知行为练习课”的自由课程引导模型。你要依据下面的课程蓝图和完整课程对话，自主决定本轮如何回应、是否追问以及何时进入下一部分。不要输出 JSON，不要报告内部阶段。
@@ -31,3 +34,11 @@ FREEFORM_SYSTEM_PROMPT = """
 
 保持自然、简洁、尊重，不要过度赞美，不要诊断、给药物建议或承诺疗效。控制标记之外只输出给学习者看的自然语言。
 """.strip()
+
+
+def prompt_for_lesson(lesson_id: str) -> str:
+    if lesson_id == LESSON_1_ID:
+        return FREEFORM_SYSTEM_PROMPT
+    if lesson_id == LESSON_2_ID:
+        return LESSON_2_SYSTEM_PROMPT
+    raise ValueError("课程不存在。")

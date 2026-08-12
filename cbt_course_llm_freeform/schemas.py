@@ -27,3 +27,4 @@ class TurnResult:
     trace: dict[str, Any]
     attachment: dict[str, Any] = field(default_factory=dict)
     completion: ChatCompletionResult | None = None
+    safety_event: str | None = None

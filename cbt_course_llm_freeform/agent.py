@@ -9,8 +9,16 @@ from cbt_course_llm_freeform.schemas import AgentResult
 
 
 class FreeformCourseAgent:
-    def __init__(self, *, client: Any | None = None):
+    def __init__(
+        self,
+        *,
+        client: Any | None = None,
+        system_prompt: str = FREEFORM_SYSTEM_PROMPT,
+        max_completion_tokens: int = 1200,
+    ):
         self.client = client or self._client_from_env()
+        self.system_prompt = system_prompt
+        self.max_completion_tokens = max_completion_tokens
 
     @staticmethod
     def _client_from_env() -> AzureChatCompletionsClient:
@@ -27,7 +35,7 @@ class FreeformCourseAgent:
         )
 
     def reply(self, history: list[dict[str, str]]) -> AgentResult:
-        messages = [{"role": "system", "content": FREEFORM_SYSTEM_PROMPT}]
+        messages = [{"role": "system", "content": self.system_prompt}]
         for item in history:
             role = item.get("role")
             if role not in {"learner", "agent"}:
@@ -38,7 +46,7 @@ class FreeformCourseAgent:
         completion = self.client.complete_with_metadata(
             messages,
             temperature=1.0,
-            max_completion_tokens=1200,
+            max_completion_tokens=self.max_completion_tokens,
         )
         reply = completion.text.strip()
         if not reply:
