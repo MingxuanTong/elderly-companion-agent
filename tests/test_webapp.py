@@ -319,8 +319,8 @@ class WebAppApiFlowTest(unittest.TestCase):
             self.assertEqual(catalog.status_code, 200)
             self.assertEqual(catalog.text.count('class="course-tile '), 8)
             self.assertIn("认知行为三角", catalog.text)
-            self.assertIn("捕捉我的思维", catalog.text)
-            self.assertEqual(catalog.text.count("内容准备中"), 7)
+            self.assertIn("看见情境、想法和心情", catalog.text)
+            self.assertEqual(catalog.text.count("内容准备中"), 6)
             self.assertIn("/static/cbt_course/course.css", catalog.text)
             self.assertEqual(client.get("/static/cbt_course/course.css").status_code, 200)
             course_asset = client.get("/cbt-course-assets/lesson_1/course-overview.svg")
@@ -335,7 +335,18 @@ class WebAppApiFlowTest(unittest.TestCase):
             resumed = client.post("/api/cbt-course/lessons/lesson-1/start", json={}, headers=headers)
             self.assertTrue(resumed.json()["resumed"])
             self.assertEqual(resumed.json()["id"], conversation_id)
-            unavailable = client.post("/api/cbt-course/lessons/lesson-2/start", json={}, headers=headers)
+            lesson_2_created = client.post("/api/cbt-course/lessons/lesson-2/start", json={}, headers=headers)
+            self.assertEqual(lesson_2_created.status_code, 200)
+            lesson_2_id = lesson_2_created.json()["id"]
+            lesson_2_payload = client.get(f"/api/cbt-course/conversations/{lesson_2_id}").json()
+            self.assertEqual(lesson_2_payload["course"]["current_step"], "freeform")
+            self.assertEqual(lesson_2_payload["course"]["lesson"]["id"], "lesson-2")
+            self.assertEqual(lesson_2_payload["messages"][0]["attachment"], {})
+            lesson_2_page = client.get(f"/cbt-course/conversations/{lesson_2_id}")
+            self.assertIn("LESSON 02", lesson_2_page.text)
+            self.assertIn("看见情境、想法和心情", lesson_2_page.text)
+
+            unavailable = client.post("/api/cbt-course/lessons/lesson-3/start", json={}, headers=headers)
             self.assertEqual(unavailable.status_code, 400)
 
             course_page = client.get(f"/cbt-course/conversations/{conversation_id}")
@@ -360,6 +371,9 @@ class WebAppApiFlowTest(unittest.TestCase):
             )
             self.assertEqual(legacy_message.status_code, 400)
             class FakeFreeformAgent:
+                def __init__(self, *args, **kwargs):
+                    pass
+
                 def reply(self, history):
                     return SimpleNamespace(
                         reply="谢谢你告诉我。最近发生过哪一件让你困扰的事？",

@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import json
 import unittest
+import urllib.error
 import uuid
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from cbt_course_llm_freeform.agent import FreeformCourseAgent
-from cbt_course_llm_freeform.azure_chat_client import ChatCompletionResult
+from cbt_course_llm_freeform.azure_chat_client import AzureChatCompletionsClient, ChatCompletionResult
+from cbt_course_llm_freeform.catalog import LESSON_2_VERSION, course_by_id
+from cbt_course_llm_freeform.lesson_2 import SYSTEM_PROMPT as LESSON_2_SYSTEM_PROMPT
 from cbt_course_llm_freeform.runtime import (
     FreeformCourseRuntime,
     course_payload,
@@ -47,6 +51,42 @@ class FakeAgent:
 
 
 class FreeformAgentRuntimeTest(unittest.TestCase):
+    def test_azure_client_retries_transient_connection_failure(self):
+        attempts = []
+        delays = []
+
+        class Response:
+            headers = {"x-request-id": "retry-ok"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps(
+                    {"model": "test", "choices": [{"message": {"content": "成功"}, "finish_reason": "stop"}]}
+                ).encode()
+
+        def flaky_opener(request, timeout):
+            attempts.append(request.full_url)
+            if len(attempts) < 3:
+                raise urllib.error.URLError("temporary TLS disconnect")
+            return Response()
+
+        client = AzureChatCompletionsClient(
+            endpoint="https://example.invalid",
+            api_key="test",
+            deployment="test",
+            opener=flaky_opener,
+            sleeper=delays.append,
+        )
+        result = client.complete_with_metadata([{"role": "user", "content": "测试"}])
+        self.assertEqual(result.text, "成功")
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(delays, [0.5, 1.0])
+
     def test_agent_sends_complete_course_history_without_structured_format(self):
         client = CapturingClient("我们继续。")
         history = [
@@ -99,6 +139,47 @@ class FreeformAgentRuntimeTest(unittest.TestCase):
     def test_marker_only_reply_is_rejected(self):
         with self.assertRaisesRegex(RuntimeError, "控制标记"):
             parse_control_markers("[[CBT_COURSE_COMPLETE]]")
+
+    def test_lesson_2_is_available_and_uses_its_own_prompt(self):
+        self.assertTrue(course_by_id("lesson-2")["available"])
+        state = new_course_state("lesson-2")
+        self.assertEqual(state["lesson_version"], LESSON_2_VERSION)
+        self.assertEqual(course_payload(state)["lesson"]["title"], "看见情境、想法和心情")
+
+        client = CapturingClient("我们先从最近一周开始。")
+        FreeformCourseAgent(
+            client=client,
+            system_prompt=LESSON_2_SYSTEM_PROMPT,
+            max_completion_tokens=600,
+        ).reply([{"role": "learner", "content": "最近还可以"}])
+        self.assertIn("第 2 课", client.messages[0]["content"])
+        self.assertIn("推进门槛", client.messages[0]["content"])
+        self.assertIn("最近总是头疼", client.messages[0]["content"])
+        self.assertIn("不能被简单说成", client.messages[0]["content"])
+        self.assertIn("缺少任何一项都不能添加", client.messages[0]["content"])
+        self.assertIn("听见重点—顺势回应—往前问一步", client.messages[0]["content"])
+        self.assertIn("熟悉老年人生活经验和表达习惯的老师", client.messages[0]["content"])
+        self.assertIn("可以模仿的自然说法", client.messages[0]["content"])
+        self.assertIn("三道短题", client.messages[0]["content"])
+        self.assertIn("老朋友的另一种看法", client.messages[0]["content"])
+        self.assertIn("社区活动室", client.messages[0]["content"])
+        self.assertIn("忠实理解学习者", client.messages[0]["content"])
+        self.assertIn("她当时说了什么", client.messages[0]["content"])
+        self.assertIn("正常语速约 8—15 秒", client.messages[0]["content"])
+        self.assertIn("会被直接朗读出来", client.messages[0]["content"])
+        self.assertIn("改写成两三句自然对话", client.messages[0]["content"])
+        self.assertIn("先发生了什么，接着脑子里想到什么", client.messages[0]["content"])
+        self.assertEqual(client.kwargs["max_completion_tokens"], 600)
+
+    def test_lesson_2_local_safety_skips_model(self):
+        state = new_course_state("lesson-2")
+        result = FreeformCourseRuntime().process(
+            state,
+            [{"role": "learner", "content": "我不想活了"}],
+        )
+        self.assertEqual(result.safety_event, "local_self_harm")
+        self.assertFalse(result.trace["model_called"])
+        self.assertTrue(result.state["safety_paused"])
 
 
 class FreeformServiceTest(unittest.TestCase):
@@ -210,6 +291,45 @@ class FreeformServiceTest(unittest.TestCase):
         event = self.db.scalar(select(TurnEvent).where(TurnEvent.conversation_id == conversation.id))
         self.assertEqual(event.status, "error")
         self.assertEqual(event.error_type, "RuntimeError")
+
+        captured_histories = []
+
+        class RecoveryRuntime:
+            def process(self, state, history):
+                captured_histories.append(history)
+                return TurnResult(reply="已经恢复。", state=state, trace={"recovered": True})
+
+        process_course_turn(
+            self.db,
+            stored,
+            content="新的有效回答",
+            idempotency_key="freeform-recovery-001",
+            runtime_factory=RecoveryRuntime,
+        )
+        sent_text = "\n".join(item["content"] for item in captured_histories[0])
+        self.assertNotIn("需要保留的回答", sent_text)
+        self.assertIn("新的有效回答", sent_text)
+
+    def test_lesson_2_create_and_resume_uses_freeform_version(self):
+        conversation, resumed = create_or_resume_course(
+            self.db, participant_id=self.participant.id, lesson_id="lesson-2"
+        )
+        self.assertFalse(resumed)
+        self.assertEqual(conversation.lesson_version, LESSON_2_VERSION)
+        self.assertIn("lesson-2:llm-freeform-v2.7", conversation.active_course_key)
+        messages = self.db.scalars(select(Message).where(Message.conversation_id == conversation.id)).all()
+        self.assertEqual(len(messages), 1)
+        self.assertIsNone(messages[0].attachment_encrypted)
+
+        conversation.lesson_version = "2.0-llm-freeform-single-call"
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "旧版课程 Prompt"):
+            process_course_turn(
+                self.db,
+                conversation,
+                content="不能混用新旧 Prompt",
+                idempotency_key="lesson-2-old-prompt-001",
+            )
 
 
 if __name__ == "__main__":

@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
+
+import certifi
+
+
+def _verified_urlopen(request: urllib.request.Request, *, timeout: int):
+    """Open HTTPS using certifi's maintained CA bundle (needed by python.org macOS builds)."""
+    context = ssl.create_default_context(cafile=certifi.where())
+    return urllib.request.urlopen(request, timeout=timeout, context=context)
 
 
 @dataclass
@@ -33,7 +43,10 @@ class AzureChatCompletionsClient:
         deployment: str,
         api_version: str = "2024-12-01-preview",
         timeout: int = 60,
-        opener: Callable = urllib.request.urlopen,
+        opener: Callable = _verified_urlopen,
+        max_attempts: int = 3,
+        retry_delay_seconds: float = 0.5,
+        sleeper: Callable[[float], None] = time.sleep,
     ):
         self.endpoint = endpoint.rstrip("/")
         self.api_key = api_key
@@ -41,9 +54,12 @@ class AzureChatCompletionsClient:
         self.api_version = api_version
         self.timeout = timeout
         self.opener = opener
+        self.max_attempts = max(1, max_attempts)
+        self.retry_delay_seconds = max(0.0, retry_delay_seconds)
+        self.sleeper = sleeper
 
     @classmethod
-    def from_env(cls, *, opener: Callable = urllib.request.urlopen) -> "AzureChatCompletionsClient":
+    def from_env(cls, *, opener: Callable = _verified_urlopen) -> "AzureChatCompletionsClient":
         endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
         if not endpoint:
             raise RuntimeError("AZURE_OPENAI_ENDPOINT is not set.")
@@ -105,15 +121,25 @@ class AzureChatCompletionsClient:
             },
             method="POST",
         )
-        try:
-            with self.opener(request, timeout=self.timeout) as response:
-                body = json.loads(response.read().decode("utf-8"))
-                request_id = response.headers.get("x-request-id", "")
-        except urllib.error.HTTPError as error:
-            detail = error.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Azure OpenAI API request failed: {error.code} {detail}") from error
-        except urllib.error.URLError as error:
-            raise RuntimeError(f"Azure OpenAI API request failed: {error.reason}") from error
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                with self.opener(request, timeout=self.timeout) as response:
+                    body = json.loads(response.read().decode("utf-8"))
+                    request_id = response.headers.get("x-request-id", "")
+                break
+            except urllib.error.HTTPError as error:
+                retryable = error.code in {408, 409, 429, 500, 502, 503, 504}
+                if retryable and attempt < self.max_attempts:
+                    error.close()
+                    self.sleeper(self.retry_delay_seconds * attempt)
+                    continue
+                detail = error.read().decode("utf-8", errors="replace")
+                raise RuntimeError(f"Azure OpenAI API request failed: {error.code} {detail}") from error
+            except urllib.error.URLError as error:
+                if attempt < self.max_attempts:
+                    self.sleeper(self.retry_delay_seconds * attempt)
+                    continue
+                raise RuntimeError(f"Azure OpenAI API request failed after {self.max_attempts} attempts: {error.reason}") from error
 
         return self._extract_result(body, request_id=request_id)
 

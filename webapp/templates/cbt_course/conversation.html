@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="纯对话式认知行为练习课">
-  <title>第 1 课 · 认知行为三角</title>
+  <title>第 {{ conversation.course.lesson.number }} 课 · {{ conversation.course.lesson.title }}</title>
   <link rel="stylesheet" href="/static/styles.css?v=20260731-course">
   <link rel="stylesheet" href="/static/cbt_course/course.css?v=20260731-2">
   <script src="/static/cbt_course/course.js?v=20260731-2" defer></script>
@@ -18,7 +18,7 @@
     <header class="conversation-header">
       <a href="/cbt-course" class="conversation-back">← 返回课程目录</a>
       <div class="conversation-title">
-        <p>LESSON 01 · {{ conversation.lesson_version }}</p>
+        <p>LESSON {{ "%02d"|format(conversation.course.lesson.number) }} · {{ conversation.lesson_version }}</p>
         <h1>{{ conversation.course.lesson.title }}</h1>
       </div>
       <div class="conversation-progress">
